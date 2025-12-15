@@ -1,183 +1,164 @@
 from pathlib import Path
 import sqlite3
+import csv
+from datetime import datetime
 
-
-# Базовая папка проекта (BNWAS)
+# -------------------------------------------------
+# Пути
+# -------------------------------------------------
 BASE_DIR = Path(__file__).resolve().parent.parent
-
-DATA_DIR = BASE_DIR / "data"
-RAW_ROOT = DATA_DIR / "03_raw_dumps" / "database"
-ALARM_DIR = RAW_ROOT / "ALARM"
-APP_DB_DIR = DATA_DIR / "02_app_db"
-APP_DB_PATH = APP_DB_DIR / "ballast_app.db"
+RAW_DIR = BASE_DIR / "data" / "03_raw_dumps" / "database" / "ALARM"
+APP_DB = BASE_DIR / "data" / "02_app_db" / "alarms.db"
 
 
-def _find_alarm_db() -> Path:
+# -------------------------------------------------
+# Инициализация БД
+# -------------------------------------------------
+def init_db(conn: sqlite3.Connection):
+    cur = conn.cursor()
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS alarms (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            time TEXT NOT NULL,
+            groupnum INTEGER,
+            level INTEGER,
+            message TEXT,
+            created_at TEXT NOT NULL
+        );
+    """)
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_alarms_time ON alarms(time);")
+    conn.commit()
+
+
+# -------------------------------------------------
+# Поиск источника
+# -------------------------------------------------
+def find_source():
+    if not RAW_DIR.exists():
+        raise FileNotFoundError(f"Нет папки ALARM: {RAW_DIR}")
+
+    db_files = list(RAW_DIR.glob("*.db"))
+    if db_files:
+        return "db", db_files[0]
+
+    csv_files = list(RAW_DIR.glob("*.csv"))
+    if csv_files:
+        return "csv", csv_files[0]
+
+    raise FileNotFoundError("Нет ни *.db, ни *.csv в папке ALARM")
+
+
+# -------------------------------------------------
+# Последнее время
+# -------------------------------------------------
+def get_last_time(cur):
+    cur.execute("SELECT MAX(time) FROM alarms;")
+    row = cur.fetchone()
+    return row[0] if row and row[0] else None
+
+
+# -------------------------------------------------
+# Импорт из DB
+# -------------------------------------------------
+def import_from_db(src_db: Path, dst_conn: sqlite3.Connection):
+    src = sqlite3.connect(src_db)
+    src_cur = src.cursor()
+    dst_cur = dst_conn.cursor()
+
+    last_time = get_last_time(dst_cur)
+
+    query = """
+        SELECT time, groupnum, level, watch
+        FROM RtmEvtTab
     """
-    Ищет в папке ALARM единственный *.db-файл.
+    params = ()
 
-    Ожидаем:
-      data/03_raw_dumps/database/ALARM/ALARM_64.db
-    """
-    if not ALARM_DIR.exists():
-        raise FileNotFoundError(
-            f"Не найдена папка с выгрузкой ALARM: {ALARM_DIR}\n"
-            f"Скопируй папку 'database/ALARM' с оборудования в 'data/03_raw_dumps/database/'."
-        )
+    if last_time:
+        query += " WHERE time > ?"
+        params = (last_time,)
 
-    db_files = list(ALARM_DIR.glob("*.db"))
-    if not db_files:
-        raise FileNotFoundError(
-            f"В папке {ALARM_DIR} нет файлов *.db.\n"
-            f"Ожидается хотя бы один, например ALARM_64.db"
-        )
+    query += " ORDER BY time;"
 
-    preferred = [p for p in db_files if p.name.startswith("ALARM_")]
-    if preferred:
-        return preferred[0]
+    rows = src_cur.execute(query, params).fetchall()
 
-    return db_files[0]
+    for r in rows:
+        dst_cur.execute("""
+            INSERT INTO alarms (time, groupnum, level, message, created_at)
+            VALUES (?, ?, ?, ?, ?);
+        """, (
+            r[0],
+            r[1],
+            r[2],
+            r[3],
+            datetime.now().isoformat(timespec="seconds")
+        ))
+
+    dst_conn.commit()
+    src.close()
+
+    print(f"Импорт из DB завершён. Добавлено: {len(rows)}")
 
 
-def import_alarms() -> None:
-    """
-    Импортирует события из ALARM_X.db в таблицу alarms нашей БД.
+# -------------------------------------------------
+# Импорт из CSV
+# -------------------------------------------------
+def import_from_csv(csv_file: Path, dst_conn: sqlite3.Connection):
+    dst_cur = dst_conn.cursor()
+    last_time = get_last_time(dst_cur)
+    added = 0
 
-    ВАЖНО:
-      * НЕ очищаем таблицу alarms.
-      * Добавляем только новые события: time > MAX(time) в нашей таблице.
-    """
+    with csv_file.open("r", encoding="utf-8", errors="ignore") as f:
+        reader = csv.reader(f, delimiter=";")
+        for row in reader:
+            if len(row) < 6:
+                continue
 
-    alarm_db_path = _find_alarm_db()
+            time = row[0].strip()
+            if last_time and time <= last_time:
+                continue
 
-    if not APP_DB_PATH.exists():
-        raise FileNotFoundError(
-            f"Не найдена рабочая БД ballast_app.db по пути: {APP_DB_PATH}.\n"
-            f"Сначала запусти инициализацию: python -m sobv.db_init"
-        )
+            dst_cur.execute("""
+                INSERT INTO alarms (time, groupnum, level, message, created_at)
+                VALUES (?, ?, ?, ?, ?);
+            """, (
+                time,
+                int(row[2]),
+                int(row[3]),
+                row[5],
+                datetime.now().isoformat(timespec="seconds")
+            ))
+            added += 1
 
-    print(f"Использую файл выгрузки ALARM: {alarm_db_path}")
+    dst_conn.commit()
+    print(f"Импорт из CSV завершён. Добавлено: {added}")
 
-    src_conn = sqlite3.connect(alarm_db_path)
-    dst_conn = sqlite3.connect(APP_DB_PATH)
+
+# -------------------------------------------------
+# Основная функция
+# -------------------------------------------------
+def import_alarms():
+    print("=== IMPORT ALARMS ===")
+
+    src_type, src_path = find_source()
+    print(f"Источник: {src_type.upper()} → {src_path.name}")
+
+    APP_DB.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(APP_DB)
 
     try:
-        src_cur = src_conn.cursor()
-        dst_cur = dst_conn.cursor()
+        init_db(conn)
 
-        # --- 1) Берём максимальное время уже импортированных событий ---
-
-        dst_cur.execute("SELECT COUNT(*) FROM alarms;")
-        total_before = dst_cur.fetchone()[0]
-
-        dst_cur.execute("SELECT MAX(time) FROM alarms;")
-        row = dst_cur.fetchone()
-        last_alarm_time = row[0] if row and row[0] is not None else None
-
-        print(f"Всего записей в alarms до импорта: {total_before}")
-        print(f"Последнее время в alarms: {last_alarm_time}")
-
-        # --- 2) Импортируем только новые события из EventTable ---
-
-        # Проверим, что таблица EventTable есть
-        src_cur.execute(
-            """
-            SELECT name
-            FROM sqlite_master
-            WHERE type='table'
-              AND name='EventTable';
-            """
-        )
-        row = src_cur.fetchone()
-        if not row:
-            raise RuntimeError(
-                f"В {alarm_db_path} не найдена таблица EventTable."
-            )
-
-        if last_alarm_time is None:
-            # Первый импорт — забираем всё
-            src_cur.execute(
-                """
-                SELECT
-                    Time,          -- 0
-                    ID,            -- 1
-                    GroupNum,      -- 2
-                    Level,         -- 3
-                    ConfirmState,  -- 4
-                    ResumeState,   -- 5
-                    ConfirmTime,   -- 6
-                    ResumeTime,    -- 7
-                    CurrentState,  -- 8
-                    Watch          -- 9
-                FROM EventTable
-                ORDER BY Time;
-                """
-            )
+        if src_type == "db":
+            import_from_db(src_path, conn)
         else:
-            # Есть уже данные — берём только более новые
-            src_cur.execute(
-                """
-                SELECT
-                    Time,
-                    ID,
-                    GroupNum,
-                    Level,
-                    ConfirmState,
-                    ResumeState,
-                    ConfirmTime,
-                    ResumeTime,
-                    CurrentState,
-                    Watch
-                FROM EventTable
-                WHERE Time > ?
-                ORDER BY Time;
-                """,
-                (last_alarm_time,),
-            )
-
-        rows = src_cur.fetchall()
-        if not rows:
-            print("Новых событий в EventTable нет.")
-            return
-
-        # Вставляем "как есть" в нашу таблицу alarms
-        dst_cur.executemany(
-            """
-            INSERT INTO alarms (
-                time,
-                id,
-                groupnum,
-                level,
-                ConfirmState,
-                ResumeState,
-                ConfirmTime,
-                ResumeTime,
-                CurrentState,
-                watch
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
-            """,
-            rows,
-        )
-
-        dst_conn.commit()
-
-        dst_cur.execute("SELECT COUNT(*) FROM alarms;")
-        total_after = dst_cur.fetchone()[0]
-        added = total_after - total_before
-
-        print(f"Импорт ALARM завершён. Добавлено новых записей: {added}")
-
-        # Для справки: сколько активных ошибок (как раньше выводили)
-        dst_cur.execute(
-            "SELECT COUNT(*) FROM alarms WHERE ResumeState > 0;"
-        )
-        active_count = dst_cur.fetchone()[0]
-        print(f"Из них с ResumeState > 0 (активные события / ошибки): {active_count}")
+            import_from_csv(src_path, conn)
 
     finally:
-        src_conn.close()
-        dst_conn.close()
+        conn.close()
+
+    print("=== ГОТОВО ===")
 
 
+# -------------------------------------------------
 if __name__ == "__main__":
     import_alarms()
