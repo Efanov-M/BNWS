@@ -1,188 +1,199 @@
-# sobv/calc_cycles.py
-"""
-calc_cycles.py
+from __future__ import annotations
 
-ЧИСТЫЙ расчёт циклов по FLOW (flow_data).
-
-Правила:
-- старт цикла: ch2 == 0  → ch2 > 0
-- конец цикла:  ch2 > 0  → ch2 == 0
-- объём цикла: MAX(ch2) внутри цикла
-- end_dt: время ПЕРВОГО достижения MAX(ch2)
-- cycle_type: ВСЕГДА 'UNKNOWN'
-
-ВАЖНО:
-- flow_data — перезаписываемая
-- cycles — ПЕРЕЗАПИСЫВАЕМАЯ
-"""
-
-from pathlib import Path
 import sqlite3
+from pathlib import Path
+from datetime import datetime
+from typing import List, Dict, Optional
+
+# -------------------------------------------------
+# Путь к БД ALARM
+# -------------------------------------------------
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-DB_APP = BASE_DIR / "data" / "02_app_db" / "ballast_app.db"
+ALARM_DB = BASE_DIR / "data" / "03_raw_dumps" / "database" / "ALARM" / "ALARM_64.db"
+
+TABLE_NAME = "EventTable"  # используем EventTable
 
 
 # -------------------------------------------------
-# Вспомогательные
+# Константы ID
 # -------------------------------------------------
 
-def _table_columns(conn: sqlite3.Connection, table: str) -> list[str]:
+ID_BALLASTING = 54      # Прием балласта
+ID_DEBALLASTING = 56    # Откачка балласта
+ID_STOP = 59            # Стоп процесса
+
+FAULT_IDS = {
+    7: "Lamp fault#5",
+    8: "Lamp fault#6",
+    27: "Differential pressure switch alarm",
+}
+
+
+# -------------------------------------------------
+# Утилиты
+# -------------------------------------------------
+
+def _dt_min(ts: Optional[str]) -> Optional[datetime]:
+    """Парсинг времени до минут"""
+    if not ts:
+        return None
+    return datetime.strptime(ts[:16], "%Y-%m-%d %H:%M")
+
+
+def _dt_str(dt: datetime) -> str:
+    return dt.strftime("%Y-%m-%d %H:%M")
+
+
+# -------------------------------------------------
+# Проверка БД
+# -------------------------------------------------
+
+def check_alarm_db() -> None:
+    if not ALARM_DB.exists():
+        raise FileNotFoundError(f"ALARM DB не найдена: {ALARM_DB}")
+
+    conn = sqlite3.connect(ALARM_DB)
     cur = conn.cursor()
-    rows = cur.execute(f"PRAGMA table_info({table});").fetchall()
-    return [r[1] for r in rows]
-
-
-def _pick_time_column(cols: list[str]) -> str:
-    for c in ("ts", "time", "datetime", "dt", "DateTime", "Time"):
-        if c in cols:
-            return c
-    raise RuntimeError(f"Не найдена колонка времени. Колонки: {cols}")
-
-
-def _norm_to_minute(ts: str) -> str:
-    if ts is None:
-        return ""
-    s = str(ts)
-    return s[:16] + ":00" if len(s) >= 16 else s
-
-
-def _reset_cycles_table(conn: sqlite3.Connection) -> None:
-    cur = conn.cursor()
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS cycles (
-            cycle_id   INTEGER PRIMARY KEY AUTOINCREMENT,
-            cycle_type TEXT NOT NULL,
-            start_dt   TEXT NOT NULL,
-            end_dt     TEXT NOT NULL,
-            volume_m3  REAL NOT NULL
-        );
-    """)
-    conn.commit()
-
-    # ПЕРЕЗАПИСЬ
-    cur.execute("DELETE FROM cycles;")
-    conn.commit()
-
-
-# -------------------------------------------------
-# ОСНОВНАЯ ФУНКЦИЯ
-# -------------------------------------------------
-
-def calc_cycles() -> None:
-    print("=== CALC CYCLES (по ch2) ===")
-    print(f"Открываю БД: {DB_APP}")
-
-    if not DB_APP.exists():
-        raise FileNotFoundError(f"Нет БД приложения: {DB_APP}")
-
-    conn = sqlite3.connect(DB_APP)
-    conn.row_factory = sqlite3.Row
 
     try:
-        _reset_cycles_table(conn)
+        cur.execute(f"SELECT 1 FROM {TABLE_NAME} LIMIT 1;")
+    except sqlite3.Error as e:
+        raise RuntimeError(f"Таблица {TABLE_NAME} недоступна: {e}")
+    finally:
+        conn.close()
 
-        cols = _table_columns(conn, "flow_data")
-        time_col = _pick_time_column(cols)
 
-        cur = conn.cursor()
-        total = cur.execute("SELECT COUNT(*) AS n FROM flow_data;").fetchone()["n"]
-        print(f"Строк в flow_data: {total}")
+# -------------------------------------------------
+# Поиск операций (общая логика)
+# -------------------------------------------------
 
-        if total == 0:
-            print("Нет данных — выходим.")
-            return
+def _parse_operation(
+    process_id: int,
+    process_name: str,
+) -> List[Dict]:
+    """
+    Универсальный парсер операций по ALARM
+    """
 
-        rows = cur.execute(
-            f"""
-            SELECT {time_col} AS t, ch2
-            FROM flow_data
-            ORDER BY {time_col}
-            """
-        ).fetchall()
+    conn = sqlite3.connect(ALARM_DB)
+    cur = conn.cursor()
 
-        prev_ch2 = 0.0
-        in_cycle = False
+    try:
+        # --- ищем все старты ---
+        starts = cur.execute(f"""
+            SELECT time, ResumeTime
+            FROM {TABLE_NAME}
+            WHERE id = ?
+            ORDER BY time
+        """, (process_id,)).fetchall()
 
-        cycle_start_t = None
-        max_vol = 0.0
-        max_vol_t = None
+        operations = []
 
-        found = []
-
-        for r in rows:
-            t = r["t"]
-            ch2 = r["ch2"] or 0.0
-
-            # старт
-            if not in_cycle and prev_ch2 == 0 and ch2 > 0:
-                in_cycle = True
-                cycle_start_t = t
-                max_vol = ch2
-                max_vol_t = t
-
-            if in_cycle:
-                if ch2 > max_vol:
-                    max_vol = ch2
-                    max_vol_t = t
-
-                # конец
-                if prev_ch2 > 0 and ch2 == 0:
-                    found.append((
-                        "UNKNOWN",
-                        _norm_to_minute(cycle_start_t),
-                        _norm_to_minute(max_vol_t),
-                        float(max_vol),
-                    ))
-                    in_cycle = False
-
-            prev_ch2 = ch2
-
-        # незакрытый цикл
-        if in_cycle and max_vol > 0:
-            found.append((
-                "UNKNOWN",
-                _norm_to_minute(cycle_start_t),
-                _norm_to_minute(max_vol_t),
-                float(max_vol),
-            ))
-
-        for ctype, sdt, edt, vol in found:
-            cur.execute(
-                """
-                INSERT INTO cycles (cycle_type, start_dt, end_dt, volume_m3)
-                VALUES (?, ?, ?, ?)
-                """,
-                (ctype, sdt, edt, vol),
+        for time_ts, resume_ts in starts:
+            start_dt = min(
+                filter(None, [_dt_min(time_ts), _dt_min(resume_ts)]),
+                default=None
             )
 
-        conn.commit()
+            if not start_dt:
+                continue
 
-        print()
-        print(f"Найдено циклов в данных: {len(found)}")
-        print(f"Всего циклов в таблице cycles: {len(found)}")
-        print()
-        print("Первые циклы:")
+            # --- ищем ближайший STOP (id=59) ПОСЛЕ старта ---
+            stop_row = cur.execute(f"""
+                SELECT time, ResumeTime
+                FROM {TABLE_NAME}
+                WHERE id = ?
+                  AND datetime(substr(time,1,16)) > datetime(?)
+                ORDER BY time
+                LIMIT 1
+            """, (ID_STOP, _dt_str(start_dt))).fetchone()
 
-        preview = cur.execute("""
-            SELECT cycle_id, cycle_type, start_dt, end_dt, volume_m3
-            FROM cycles
-            ORDER BY cycle_id
-            LIMIT 10
-        """).fetchall()
+            if not stop_row:
+                continue
 
-        for r in preview:
-            print(
-                f"  #{r['cycle_id']} {r['cycle_type']}: "
-                f"{r['start_dt'][:16]} -> {r['end_dt'][:16]} | vol={int(r['volume_m3'])}"
+            stop_dt = max(
+                filter(None, [_dt_min(stop_row[0]), _dt_min(stop_row[1])]),
+                default=None
             )
 
-        print()
-        print("=== ГОТОВО ===")
+            if not stop_dt:
+                continue
+
+            # --- ищем ошибки между стартом и стопом ---
+            faults_rows = cur.execute(f"""
+                SELECT id
+                FROM {TABLE_NAME}
+                WHERE id IN (7,8,27)
+                  AND datetime(substr(time,1,16))
+                      BETWEEN datetime(?) AND datetime(?)
+            """, (_dt_str(start_dt), _dt_str(stop_dt))).fetchall()
+
+            faults = sorted({FAULT_IDS.get(fid) for (fid,) in faults_rows if fid in FAULT_IDS})
+
+            operations.append({
+                "operation": process_name,
+                "start": _dt_str(start_dt),
+                "end": _dt_str(stop_dt),
+                "faults": faults if faults else None,
+            })
+
+        return operations
 
     finally:
         conn.close()
 
 
+# -------------------------------------------------
+# Прием балласта
+# -------------------------------------------------
+
+def ballasting() -> List[Dict]:
+    return _parse_operation(
+        process_id=ID_BALLASTING,
+        process_name="Прием балласта"
+    )
+
+
+# -------------------------------------------------
+# Откачка балласта
+# -------------------------------------------------
+
+def deballasting() -> List[Dict]:
+    return _parse_operation(
+        process_id=ID_DEBALLASTING,
+        process_name="Откачка балласта"
+    )
+
+
+# -------------------------------------------------
+# Сбор и сортировка
+# -------------------------------------------------
+
+def collect_operations() -> List[Dict]:
+    ops = ballasting() + deballasting()
+    ops.sort(key=lambda x: x["start"])
+    return ops
+
+
+# -------------------------------------------------
+# Точка входа (проверка)
+# -------------------------------------------------
+
+def main() -> None:
+    check_alarm_db()
+
+    operations = collect_operations()
+
+    print("\n=== ОБНАРУЖЕННЫЕ ОПЕРАЦИИ ===\n")
+
+    for op in operations:
+        print(
+            f"{op['operation']}: "
+            f"{op['start']} -> {op['end']} | "
+            f"Ошибки: {op['faults'] or 'NONE'}"
+        )
+
+
 if __name__ == "__main__":
-    calc_cycles()
+    main()
