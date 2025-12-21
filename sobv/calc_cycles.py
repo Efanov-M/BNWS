@@ -151,7 +151,7 @@ def _parse_operation(
 def ballasting() -> List[Dict]:
     return _parse_operation(
         process_id=ID_BALLASTING,
-        process_name="Прием балласта"
+        process_name="Откачка балласта"
     )
 
 
@@ -162,7 +162,7 @@ def ballasting() -> List[Dict]:
 def deballasting() -> List[Dict]:
     return _parse_operation(
         process_id=ID_DEBALLASTING,
-        process_name="Откачка балласта"
+        process_name="Прием балласта"
     )
 
 
