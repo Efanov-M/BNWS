@@ -19,8 +19,8 @@ TABLE_NAME = "EventTable"  # используем EventTable
 # Константы ID
 # -------------------------------------------------
 
-ID_BALLASTING = 54      # Прием балласта
-ID_DEBALLASTING = 56    # Откачка балласта
+ID_BALLASTING = 56      # Прием балласта
+ID_DEBALLASTING = 54    # Откачка балласта
 ID_STOP = 59            # Стоп процесса
 
 FAULT_IDS = {
