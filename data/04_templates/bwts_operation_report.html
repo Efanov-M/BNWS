@@ -1,0 +1,534 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+
+
+    <style>
+        @page {
+            size: A4 landscape;
+            margin: 10mm;
+        }
+
+        body {
+            font-family: Arial, Helvetica, sans-serif;
+            font-size: 9px;
+            line-height: 1.05;
+            color: #000;
+        }
+
+        h1 {
+            font-size: 9px;
+            margin: 0 0 3px 0;
+            font-weight: bold;
+            text-align: center;
+        }
+
+        h2 {
+            font-size: 8px;
+            margin: 0 0 5px 0;
+            font-weight: normal;
+            text-align: center;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-bottom: 3px;
+            page-break-inside: avoid;
+        }
+
+        td,
+        th {
+            border: 1px solid #000;
+            padding: 1px 2px;
+            vertical-align: middle;
+        }
+
+        th {
+            font-size: 8px;
+            font-weight: bold;
+        }
+
+        .section td {
+            background: #e6e6e6;
+            font-weight: bold;
+            font-size: 8.5px;
+        }
+
+        .en {
+            font-weight: bold;
+            display: block;
+        }
+
+        .ru {
+            font-weight: normal;
+            font-size: 7.5px;
+            line-height: 1.1;
+            display: block;
+        }
+
+        .center {
+            text-align: center;
+        }
+
+        .left {
+            text-align: left;
+        }
+
+        .right {
+            text-align: right;
+        }
+    </style>
+</head>
+
+<body>
+
+    <h1>BALLAT WATER REPORTING FORM / ФОРМА ОТЧЕТА О БАЛЛАСТИРОВКЕ СУДНА</h1>
+    <h2>(To be provided to the Port State Authority upon request / Представляется властям государства порта по
+        требованию)</h2>
+
+    <!-- ====================== 1. SHIP INFORMATION ====================== -->
+
+    <table>
+        <tr class="section">
+            <td colspan="4">1. SHIP INFORMATION / СВЕДЕНИЯ О СУДНЕ</td>
+        </tr>
+
+        <tr>
+            <td>
+                <span class="en">Ship’s Name</span>
+                <span class="ru">Название судна</span>
+            </td>
+            <td>{{SHIP_NAME}}</td>
+            <td>Type<br><span class="small">Тип</span></td>
+            <td>{{TYPE}}</td>
+        </tr>
+
+        <tr>
+            <td>Owner<br><span class="small">Судовладелец</span></td>
+            <td>{{OWNER}}</td>
+            <td>IMO Number<br><span class="small">Номер ИМО</span></td>
+            <td>{{IMO}}</td>
+        </tr>
+
+        <tr>
+            <td>Flag<br><span class="small">Флаг</span></td>
+            <td>{{FLAG}}</td>
+            <td>Call Sign<br><span class="small">Позывной сигнал</span></td>
+            <td>{{CALL_SIGN}}</td>
+        </tr>
+
+        <tr>
+            <td>
+                <span class="en">Gross Tonnage</span>
+                <span class="ru">Валовая вместимость</span>
+            </td>
+            <td>{{GROSS_TONNAGE}}</td>
+            <td>Arrival Date<br><span class="small">Дата прихода</span></td>
+            <td>{{ARRIVAL_DATE}}</td>
+        </tr>
+
+        <tr>
+            <td>Last Port and Country<br><span class="small">Последний порт захода и страна</span></td>
+            <td>{{LAST_PORT}}</td>
+            <td>Arrival Port<br><span class="small">Порт прихода</span></td>
+            <td>{{ARRIVAL_PORT}}</td>
+        </tr>
+
+        <tr>
+            <td>Next Port and Country<br><span class="small">Следующий порт захода и страна</span></td>
+            <td>{{NEXT_PORT}}</td>
+            <td>Agent<br><span class="small">Агент</span></td>
+            <td>{{AGENT}}</td>
+        </tr>
+
+    </table>
+    <!-- ====================== 2. BALLAST WATER ============================= -->
+    <table>
+        <tr class="section">
+            <td colspan="4">2. BALLAST WATER </td>
+        </tr>
+        <tr>
+            <td>Total Ballast Water on Board (m³)<br>
+                <span class="small">Общее количество балласта на борту</span>
+            </td>
+            <td>{{TOTAL_BW_ON_BOARD}}</td>
+            <td>Total Ballast Water Capacity (m³)<br>
+                <span class="small">Общая вместимость водяного балласта</span>
+            </td>
+            <td>{{TOTAL_CAPACITY}}</td>
+        </tr>
+
+    </table>
+    <!-- ====================== 3. BALLAST WATER TANKS ====================== -->
+
+    <table>
+        <tr class="section">
+            <td colspan="4">3. BALLAST WATER TANKS / ЦИСТЕРНЫ ВОДЯНОГО БАЛЛАСТА</td>
+        </tr>
+
+        <tr>
+            <td>
+                Ballast Water Management Plan on board? <br>
+                <span class="small">Имеется ли руководство по управлению балластом? </span>
+            </td>
+            <td>Да / Yes</td>
+            <td>
+                Management Plan Implemented?<br>
+                <span class="small">Применялось ли руководство? </span>
+            </td>
+            <td>Да / Yes</td>
+        </tr>
+
+        <tr>
+            <td>Total number of ballast tanks<br><span class="small">Общее число танков</span></td>
+            <td>{{TOTAL_TANKS}}</td>
+            <td>No. of tanks in ballast<br><span class="small">Танков с балластом</span></td>
+            <td>{{NO_TANKS_IN_BALLAST}}</td>
+        </tr>
+
+        <tr>
+            <td>No. of tanks exchanged<br><span class="small">С замененным балластом</span></td>
+            <td>{{NO_TANKS_EXCHANGED}}</td>
+            <td>No. of tanks not exchanged<br><span class="small">Без замены балласта</span></td>
+            <td>{{NO_TANKS_NOT_EXCHANGED}}</td>
+        </tr>
+
+        <tr>
+            <td>Were treated using BWMS<br><span class="small">Обработка СУБВ</span></td>
+            <td>{{BWMS_TREATED}}</td>
+            <td>Manufacturer & model BWMS<br><span class="small">Тип СУБВ</span></td>
+            <td>{{BWMS}}</td>
+        </tr>
+    </table>
+
+    <!-- ====================== 4. BALLAST WATER HISTORY ====================== -->
+
+    <table>
+        <tr class="section">
+            <td colspan="15">
+                <span class="en">
+                    4. BALLAST WATER HISTORY: RECORD ALL TANKS WILL BE DEBALLASTED IN PORT STATE OF ARRIVAL; IF NONE GO
+                    TO №5
+                </span>
+                <span class="ru">
+                    4. Предыстория водяного балласта: вносятся все танки, которые будут дебалластироваться в порту
+                    прибытия;
+                    если их нет, перейти к разделу №5
+                </span>
+            </td>
+        </tr>
+
+        <tr class="center">
+            <th rowspan="2">Tank</th>
+            <th colspan="3">BALLAST WATER SOURCE<br><span class="small">Источник балласта</span></th>
+            <th colspan="5">BALLAST WATER MANAGEMENT PRACTICES<br><span class="small">Операции</span></th>
+            <th colspan="4">BALLAST WATER DISCHARGE<br><span class="small">Сброс балласта</span></th>
+        </tr>
+
+        <tr class="center">
+            <th>Date<br><span class="small">Дата</span></th>
+            <th>Port or φ/λ<br><span class="small">Порт или φ/λ</span></th>
+            <th>Volume m³<br><span class="small">Объем</span></th>
+
+            <th>Date</th>
+            <th>Start φ/λ</th>
+            <th>End φ/λ</th>
+            <th>Volume m³</th>
+            <th>Exchange %</th>
+
+            <th>Date</th>
+            <th>Port or φ/λ</th>
+            <th>Volume m³</th>
+            <th>Salinity ‰</th>
+        </tr>
+
+        <!-- ===== TANK ROWS (STRICT FIXED) ===== -->
+
+        <tr>
+            <td>FP</td>
+            <td>{{FP_SRC_DATE}}</td>
+            <td>{{FP_SRC_PORT}}</td>
+            <td>{{FP_SRC_VOL}}</td>
+            <td>{{FP_MGMT_DATE}}</td>
+            <td>{{FP_MGMT_START}}</td>
+            <td>{{FP_MGMT_END}}</td>
+            <td>{{FP_MGMT_VOL}}</td>
+            <td>{{FP_MGMT_EXCH}}</td>
+            <td>{{FP_DIS_DATE}}</td>
+            <td>{{FP_DIS_PORT}}</td>
+            <td>{{FP_DIS_VOL}}</td>
+            <td>{{FP_DIS_SAL}}</td>
+        </tr>
+
+        <tr>
+            <td>WB 1P</td>
+            <td>{{WB1P_SRC_DATE}}</td>
+            <td>{{WB1P_SRC_PORT}}</td>
+            <td>{{WB1P_SRC_VOL}}</td>
+            <td>{{WB1P_MGMT_DATE}}</td>
+            <td>{{WB1P_MGMT_START}}</td>
+            <td>{{WB1P_MGMT_END}}</td>
+            <td>{{WB1P_MGMT_VOL}}</td>
+            <td>{{WB1P_MGMT_EXCH}}</td>
+            <td>{{WB1P_DIS_DATE}}</td>
+            <td>{{WB1P_DIS_PORT}}</td>
+            <td>{{WB1P_DIS_VOL}}</td>
+            <td>{{WB1P_DIS_SAL}}</td>
+        </tr>
+
+        <tr>
+            <td>WB 1S</td>
+            <td>{{WB1S_SRC_DATE}}</td>
+            <td>{{WB1S_SRC_PORT}}</td>
+            <td>{{WB1S_SRC_VOL}}</td>
+            <td>{{WB1S_MGMT_DATE}}</td>
+            <td>{{WB1S_MGMT_START}}</td>
+            <td>{{WB1S_MGMT_END}}</td>
+            <td>{{WB1S_MGMT_VOL}}</td>
+            <td>{{WB1S_MGMT_EXCH}}</td>
+            <td>{{WB1S_DIS_DATE}}</td>
+            <td>{{WB1S_DIS_PORT}}</td>
+            <td>{{WB1S_DIS_VOL}}</td>
+            <td>{{WB1S_DIS_SAL}}</td>
+        </tr>
+
+        <tr>
+            <td>WB 2P</td>
+            <td>{{WB2P_SRC_DATE}}</td>
+            <td>{{WB2P_SRC_PORT}}</td>
+            <td>{{WB2P_SRC_VOL}}</td>
+            <td>{{WB2P_MGMT_DATE}}</td>
+            <td>{{WB2P_MGMT_START}}</td>
+            <td>{{WB2P_MGMT_END}}</td>
+            <td>{{WB2P_MGMT_VOL}}</td>
+            <td>{{WB2P_MGMT_EXCH}}</td>
+            <td>{{WB2P_DIS_DATE}}</td>
+            <td>{{WB2P_DIS_PORT}}</td>
+            <td>{{WB2P_DIS_VOL}}</td>
+            <td>{{WB2P_DIS_SAL}}</td>
+        </tr>
+
+        <tr>
+            <td>WB 2S</td>
+            <td>{{WB2S_SRC_DATE}}</td>
+            <td>{{WB2S_SRC_PORT}}</td>
+            <td>{{WB2S_SRC_VOL}}</td>
+            <td>{{WB2S_MGMT_DATE}}</td>
+            <td>{{WB2S_MGMT_START}}</td>
+            <td>{{WB2S_MGMT_END}}</td>
+            <td>{{WB2S_MGMT_VOL}}</td>
+            <td>{{WB2S_MGMT_EXCH}}</td>
+            <td>{{WB2S_DIS_DATE}}</td>
+            <td>{{WB2S_DIS_PORT}}</td>
+            <td>{{WB2S_DIS_VOL}}</td>
+            <td>{{WB2S_DIS_SAL}}</td>
+        </tr>
+
+        <tr>
+            <td>WB 3P</td>
+            <td>{{WB3P_SRC_DATE}}</td>
+            <td>{{WB3P_SRC_PORT}}</td>
+            <td>{{WB3P_SRC_VOL}}</td>
+            <td>{{WB3P_MGMT_DATE}}</td>
+            <td>{{WB3P_MGMT_START}}</td>
+            <td>{{WB3P_MGMT_END}}</td>
+            <td>{{WB3P_MGMT_VOL}}</td>
+            <td>{{WB3P_MGMT_EXCH}}</td>
+            <td>{{WB3P_DIS_DATE}}</td>
+            <td>{{WB3P_DIS_PORT}}</td>
+            <td>{{WB3P_DIS_VOL}}</td>
+            <td>{{WB3P_DIS_SAL}}</td>
+        </tr>
+
+        <tr>
+            <td>WB 3S</td>
+            <td>{{WB3S_SRC_DATE}}</td>
+            <td>{{WB3S_SRC_PORT}}</td>
+            <td>{{WB3S_SRC_VOL}}</td>
+            <td>{{WB3S_MGMT_DATE}}</td>
+            <td>{{WB3S_MGMT_START}}</td>
+            <td>{{WB3S_MGMT_END}}</td>
+            <td>{{WB3S_MGMT_VOL}}</td>
+            <td>{{WB3S_MGMT_EXCH}}</td>
+            <td>{{WB3S_DIS_DATE}}</td>
+            <td>{{WB3S_DIS_PORT}}</td>
+            <td>{{WB3S_DIS_VOL}}</td>
+            <td>{{WB3S_DIS_SAL}}</td>
+        </tr>
+
+        <tr>
+            <td>WB 4P</td>
+            <td>{{WB4P_SRC_DATE}}</td>
+            <td>{{WB4P_SRC_PORT}}</td>
+            <td>{{WB4P_SRC_VOL}}</td>
+            <td>{{WB4P_MGMT_DATE}}</td>
+            <td>{{WB4P_MGMT_START}}</td>
+            <td>{{WB4P_MGMT_END}}</td>
+            <td>{{WB4P_MGMT_VOL}}</td>
+            <td>{{WB4P_MGMT_EXCH}}</td>
+            <td>{{WB4P_DIS_DATE}}</td>
+            <td>{{WB4P_DIS_PORT}}</td>
+            <td>{{WB4P_DIS_VOL}}</td>
+            <td>{{WB4P_DIS_SAL}}</td>
+        </tr>
+
+        <tr>
+            <td>WB 4S</td>
+            <td>{{WB4S_SRC_DATE}}</td>
+            <td>{{WB4S_SRC_PORT}}</td>
+            <td>{{WB4S_SRC_VOL}}</td>
+            <td>{{WB4S_MGMT_DATE}}</td>
+            <td>{{WB4S_MGMT_START}}</td>
+            <td>{{WB4S_MGMT_END}}</td>
+            <td>{{WB4S_MGMT_VOL}}</td>
+            <td>{{WB4S_MGMT_EXCH}}</td>
+            <td>{{WB4S_DIS_DATE}}</td>
+            <td>{{WB4S_DIS_PORT}}</td>
+            <td>{{WB4S_DIS_VOL}}</td>
+            <td>{{WB4S_DIS_SAL}}</td>
+        </tr>
+
+        <tr>
+            <td>WB 5P</td>
+            <td>{{WB5P_SRC_DATE}}</td>
+            <td>{{WB5P_SRC_PORT}}</td>
+            <td>{{WB5P_SRC_VOL}}</td>
+            <td>{{WB5P_MGMT_DATE}}</td>
+            <td>{{WB5P_MGMT_START}}</td>
+            <td>{{WB5P_MGMT_END}}</td>
+            <td>{{WB5P_MGMT_VOL}}</td>
+            <td>{{WB5P_MGMT_EXCH}}</td>
+            <td>{{WB5P_DIS_DATE}}</td>
+            <td>{{WB5P_DIS_PORT}}</td>
+            <td>{{WB5P_DIS_VOL}}</td>
+            <td>{{WB5P_DIS_SAL}}</td>
+        </tr>
+
+        <tr>
+            <td>WB 5S</td>
+            <td>{{WB5S_SRC_DATE}}</td>
+            <td>{{WB5S_SRC_PORT}}</td>
+            <td>{{WB5S_SRC_VOL}}</td>
+            <td>{{WB5S_MGMT_DATE}}</td>
+            <td>{{WB5S_MGMT_START}}</td>
+            <td>{{WB5S_MGMT_END}}</td>
+            <td>{{WB5S_MGMT_VOL}}</td>
+            <td>{{WB5S_MGMT_EXCH}}</td>
+            <td>{{WB5S_DIS_DATE}}</td>
+            <td>{{WB5S_DIS_PORT}}</td>
+            <td>{{WB5S_DIS_VOL}}</td>
+            <td>{{WB5S_DIS_SAL}}</td>
+        </tr>
+
+        <tr>
+            <td>WB 6P</td>
+            <td>{{WB6P_SRC_DATE}}</td>
+            <td>{{WB6P_SRC_PORT}}</td>
+            <td>{{WB6P_SRC_VOL}}</td>
+            <td>{{WB6P_MGMT_DATE}}</td>
+            <td>{{WB6P_MGMT_START}}</td>
+            <td>{{WB6P_MGMT_END}}</td>
+            <td>{{WB6P_MGMT_VOL}}</td>
+            <td>{{WB6P_MGMT_EXCH}}</td>
+            <td>{{WB6P_DIS_DATE}}</td>
+            <td>{{WB6P_DIS_PORT}}</td>
+            <td>{{WB6P_DIS_VOL}}</td>
+            <td>{{WB6P_DIS_SAL}}</td>
+        </tr>
+
+        <tr>
+            <td>WB 6S</td>
+            <td>{{WB6S_SRC_DATE}}</td>
+            <td>{{WB6S_SRC_PORT}}</td>
+            <td>{{WB6S_SRC_VOL}}</td>
+            <td>{{WB6S_MGMT_DATE}}</td>
+            <td>{{WB6S_MGMT_START}}</td>
+            <td>{{WB6S_MGMT_END}}</td>
+            <td>{{WB6S_MGMT_VOL}}</td>
+            <td>{{WB6S_MGMT_EXCH}}</td>
+            <td>{{WB6S_DIS_DATE}}</td>
+            <td>{{WB6S_DIS_PORT}}</td>
+            <td>{{WB6S_DIS_VOL}}</td>
+            <td>{{WB6S_DIS_SAL}}</td>
+        </tr>
+
+        <tr>
+            <td>WB 7P</td>
+            <td>{{WB7P_SRC_DATE}}</td>
+            <td>{{WB7P_SRC_PORT}}</td>
+            <td>{{WB7P_SRC_VOL}}</td>
+            <td>{{WB7P_MGMT_DATE}}</td>
+            <td>{{WB7P_MGMT_START}}</td>
+            <td>{{WB7P_MGMT_END}}</td>
+            <td>{{WB7P_MGMT_VOL}}</td>
+            <td>{{WB7P_MGMT_EXCH}}</td>
+            <td>{{WB7P_DIS_DATE}}</td>
+            <td>{{WB7P_DIS_PORT}}</td>
+            <td>{{WB7P_DIS_VOL}}</td>
+            <td>{{WB7P_DIS_SAL}}</td>
+        </tr>
+
+        <tr>
+            <td>WB 7S</td>
+            <td>{{WB7S_SRC_DATE}}</td>
+            <td>{{WB7S_SRC_PORT}}</td>
+            <td>{{WB7S_SRC_VOL}}</td>
+            <td>{{WB7S_MGMT_DATE}}</td>
+            <td>{{WB7S_MGMT_START}}</td>
+            <td>{{WB7S_MGMT_END}}</td>
+            <td>{{WB7S_MGMT_VOL}}</td>
+            <td>{{WB7S_MGMT_EXCH}}</td>
+            <td>{{WB7S_DIS_DATE}}</td>
+            <td>{{WB7S_DIS_PORT}}</td>
+            <td>{{WB7S_DIS_VOL}}</td>
+            <td>{{WB7S_DIS_SAL}}</td>
+        </tr>
+
+    </table>
+
+    <!-- ====================== FOOTER ====================== -->
+
+    <table>
+        <tr>
+            <td class="left">
+                Ballast Water Tank Codes: Forepeak = FP; Water Ballast Tank = WB;<br>
+                <span class="small">Коды балластных танков: Форпик = FP; Балластные танки = WB</span>
+            </td>
+        </tr>
+    </table>
+
+    <table>
+        <tr>
+            <td>
+                IF EXCHANGES WERE NOT CONDUCTED, STATE OTHER CONTROL ACTION(S) TAKEN:<br>
+                <span class="small">Если ничего не предпринималось, укажите причину</span>
+            </td>
+        </tr>
+    </table>
+
+    <table>
+        <tr>
+            <td>
+                5. IMO BALLAST WATER GUIDELINES ON BOARD (RES. A.868(20)) /<br>
+                <span class="small">Имеется ли на судне руководство ИМО по водяному балласту (Рез. A.868(20))?</span>
+            </td>
+            <td class="center">Yes / Да</td>
+        </tr>
+    </table>
+
+    <table>
+        <tr>
+            <td>
+                6. RESPONSIBLE OFFICER’S NAME AND TITLE (PRINTED) AND SIGNATURE:<br>
+                <span class="small">Фамилия, должность ответственного лица (печатными буквами) и подпись</span>
+            </td>
+            <td>{{RESP_OFFICER}}</td>
+        </tr>
+    </table>
+
+</body>
+
+</html>
