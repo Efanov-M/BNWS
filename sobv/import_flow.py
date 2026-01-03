@@ -1,7 +1,13 @@
 from pathlib import Path
 import sqlite3
 
-BASE_DIR = Path(__file__).resolve().parent.parent
+
+import sys
+
+if getattr(sys, "frozen", False):
+    BASE_DIR = Path(sys.executable).resolve().parent
+else:
+    BASE_DIR = Path(__file__).resolve().parent.parent
 
 RAW_FLOW_DB = BASE_DIR / "data/03_raw_dumps/database/Flow/Flow_1.db"
 OUT_DB = BASE_DIR / "data/02_app_db/flow.db"

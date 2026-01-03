@@ -1,9 +1,13 @@
 from pathlib import Path
 import sqlite3
 import csv
+import sys
 
+if getattr(sys, "frozen", False):
+    BASE_DIR = Path(sys.executable).resolve().parent
+else:
+    BASE_DIR = Path(__file__).resolve().parent.parent
 
-BASE_DIR = Path(__file__).resolve().parent.parent
 RAW_DIR = BASE_DIR / "data" / "03_raw_dumps" / "database" / "Cycle"
 OUT_DB = BASE_DIR / "data" / "02_app_db" / "cycle.db"
 

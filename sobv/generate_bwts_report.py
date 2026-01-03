@@ -22,7 +22,12 @@ from reportlab.pdfbase.ttfonts import TTFont
 # Пути
 # -------------------------------------------------
 
-BASE_DIR = Path(__file__).resolve().parent.parent
+
+
+if getattr(sys, "frozen", False):
+    BASE_DIR = Path(sys.executable).resolve().parent
+else:
+    BASE_DIR = Path(__file__).resolve().parent.parent
 DB_PATH = BASE_DIR / "data/02_app_db/ballast_app.db"
 TEMPLATE_PATH = BASE_DIR / "data/04_templates/bwts_operation_log.html"
 
@@ -263,16 +268,7 @@ def run_gui():
         width=30
     ).pack(pady=10)
 
-    ttk.Button(
-        root, text="Экспорт в PDF",
-        command=lambda: (
-            generate_pdf(get_rows()[0], f"BWTS OPERATION LOG {get_rows()[1]} – {get_rows()[2]}"),
-            webbrowser.open(PDF_PATH.as_uri())
-        ) if get_rows() else None,
-        width=30
-    ).pack(pady=5)
 
-    ttk.Button(root, text="Печать", command=print_pdf, width=30).pack(pady=5)
 
     root.mainloop()
 

@@ -5,12 +5,18 @@ import tkinter as tk
 from tkinter import ttk, messagebox, simpledialog
 from pathlib import Path
 
+import sys
+
+if getattr(sys, "frozen", False):
+    BASE_DIR = Path(sys.executable).resolve().parent
+else:
+    BASE_DIR = Path(__file__).resolve().parent.parent
 # -----------------------------
 # НАСТРОЙКИ
 # -----------------------------
 PASSWORD = "EfanovM"
 
-BASE_DIR = Path(__file__).resolve().parent.parent
+
 DB_PATH = BASE_DIR / "data/02_app_db/ballast_app.db"
 
 # -----------------------------

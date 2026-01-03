@@ -11,7 +11,10 @@ from datetime import datetime
 # Пути проекта
 # -------------------------------------------------
 
-BASE_DIR = Path(__file__).resolve().parent.parent
+if getattr(sys, "frozen", False):
+    BASE_DIR = Path(sys.executable).resolve().parent
+else:
+    BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = BASE_DIR / "data"
 
 RAW_DIR = DATA_DIR / "03_raw_dumps"

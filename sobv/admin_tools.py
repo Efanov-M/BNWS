@@ -7,7 +7,13 @@ from pathlib import Path
 # -----------------------------
 # Пути и Python
 # -----------------------------
-BASE_DIR = Path(__file__).resolve().parent
+from pathlib import Path
+
+
+if getattr(sys, "frozen", False):
+    BASE_DIR = Path(sys.executable).resolve().parent
+else:
+    BASE_DIR = Path(__file__).resolve().parent.parent
 PYTHON = sys.executable
 
 

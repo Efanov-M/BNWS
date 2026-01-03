@@ -6,7 +6,13 @@ from datetime import datetime
 # -------------------------------------------------
 # Пути
 # -------------------------------------------------
-BASE_DIR = Path(__file__).resolve().parent.parent
+
+import sys
+
+if getattr(sys, "frozen", False):
+    BASE_DIR = Path(sys.executable).resolve().parent
+else:
+    BASE_DIR = Path(__file__).resolve().parent.parent
 RAW_DIR = BASE_DIR / "data" / "03_raw_dumps" / "database" / "ALARM"
 APP_DB = BASE_DIR / "data" / "02_app_db" / "alarms.db"
 

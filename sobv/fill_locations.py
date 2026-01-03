@@ -7,7 +7,13 @@ from tkinter import messagebox
 # Пути
 # -------------------------------------------------
 
-BASE_DIR = Path(__file__).resolve().parent.parent
+
+import sys
+
+if getattr(sys, "frozen", False):
+    BASE_DIR = Path(sys.executable).resolve().parent
+else:
+    BASE_DIR = Path(__file__).resolve().parent.parent
 APP_DB = BASE_DIR / "data" / "02_app_db" / "ballast_app.db"
 
 

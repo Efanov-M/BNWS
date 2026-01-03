@@ -9,7 +9,13 @@ from typing import List, Dict, Optional
 # Путь к БД ALARM
 # -------------------------------------------------
 
-BASE_DIR = Path(__file__).resolve().parent.parent
+
+import sys
+
+if getattr(sys, "frozen", False):
+    BASE_DIR = Path(sys.executable).resolve().parent
+else:
+    BASE_DIR = Path(__file__).resolve().parent.parent
 ALARM_DB = BASE_DIR / "data" / "03_raw_dumps" / "database" / "ALARM" / "ALARM_64.db"
 
 TABLE_NAME = "EventTable"  # используем EventTable
