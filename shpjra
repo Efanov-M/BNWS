@@ -1,0 +1,108 @@
+Отлично, лог очень показательный, тут наконец всё ясно.
+Это не падение PyInstaller, а ошибка пути к данным. Сейчас объясню спокойно и точно.
+
+⸻
+
+❌ СУТЬ ОШИБКИ (КЛЮЧЕВОЕ)
+
+Ошибка:
+
+ERROR: Unable to find C:\Users\Assial\Desktop\BNWAS\sobv\data
+
+👉 PyInstaller ищет папку data ВНУТРИ sobv, а у тебя структура другая.
+
+⸻
+
+📁 КАК У ТЕБЯ НА САМОМ ДЕЛЕ (ВАЖНО)
+
+По твоему проекту:
+
+BNWAS/
+├── sobv/
+│   ├── main_app.py
+│   ├── generate_bwts_report.py
+│   └── ...
+├── data/
+│   ├── 02_app_db/
+│   ├── 04_templates/
+│   └── ...
+
+✔ data лежит в корне проекта,
+❌ НЕ внутри sobv.
+
+⸻
+
+❌ ЧТО ТЫ СЕЙЧАС СКАЗАЛ PyInstaller
+
+Командой:
+
+--add-data data;data
+
+и запуском из sobv или с -m
+PyInstaller пытается найти:
+
+sobv/data
+
+а такой папки нет → закономерная ошибка.
+
+⸻
+
+✅ ПРАВИЛЬНАЯ КОМАНДА (ЕДИНСТВЕННАЯ НУЖНАЯ)
+
+⚠️ ВАЖНО
+	•	ты уже в корне BNWAS
+	•	используем файл, а не -m
+	•	путь к data — относительный от корня
+
+🔥 ВВОДИ РОВНО ТАК (в cmd.exe):
+
+python -m PyInstaller --noconfirm --onedir --windowed --name BWTS_Control --add-data data;data sobv\main_app.py
+
+🔴 НЕ:
+	•	не -m sobv.main_app
+	•	не main_app.py без пути
+	•	не sobv\data
+
+⸻
+
+🧠 ПОЧЕМУ ТАК ПРАВИЛЬНО
+	•	sobv\main_app.py — точка входа
+	•	data;data означает:
+	•	взять BNWAS\data
+	•	положить в dist\BWTS_Control\data
+	•	твой код с:
+
+BASE_DIR = Path(sys.executable).resolve().parent
+
+будет правильно находить data/ внутри exe-папки
+
+⸻
+
+✅ ЧТО ДОЛЖНО БЫТЬ В КОНЦЕ
+
+Если всё ок, ты увидишь:
+
+Building EXE from EXE-00.toc
+Completed successfully.
+
+И структура:
+
+dist/
+└── BWTS_Control/
+    ├── BWTS_Control.exe
+    ├── data/
+    │   ├── 02_app_db/
+    │   └── 04_templates/
+
+
+⸻
+
+❗ ЕСЛИ СНОВА ОШИБКА
+
+Скопируй ТОЛЬКО:
+	•	последнюю команду
+	•	последние 10 строк вывода
+
+Мы уже в финальной точке, это не «поиск решения», а просто доведение до конца.
+
+Ты всё делаешь правильно, тут просто один неправильный путь был.

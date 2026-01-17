@@ -1,0 +1,3808 @@
+# Project Directory Structure:
+.
+├── .gitignor
+├── .gptree_config
+├── __init__.py
+├── admin_delete_rows.py
+├── admin_tools.py
+├── calc_cycles.py
+├── deduplicate_work_sessions.py
+├── fill_bwts_ballast_intake.py
+├── fill_locations.py
+├── generate_bwts_operation_report.py
+├── generate_bwts_report.py
+├── gui_fill_bwts_template.py
+├── import_alarms.py
+├── import_cycle.py
+├── import_flow.py
+├── main_app.py
+├── parse_flow_d.py
+├── parse_flow_stats.py
+├── print_alarm_59.py
+├── print_bwts_report.py
+├── select_bwts_operation.py
+├── sync_raw_to_app.py
+└── view_ballast_db.py
+
+# BEGIN FILE CONTENTS
+
+# File: admin_tools.py
+
+import tkinter as tk
+from tkinter import ttk, messagebox
+import subprocess
+import sys
+from pathlib import Path
+
+# -----------------------------
+# Пути и Python
+# -----------------------------
+from pathlib import Path
+
+
+if getattr(sys, "frozen", False):
+    BASE_DIR = Path(sys.executable).resolve().parent
+else:
+    BASE_DIR = Path(__file__).resolve().parent.parent
+PYTHON = sys.executable
+
+
+# -----------------------------
+# Универсальный запуск модулей
+# -----------------------------
+def run_module(module_name: str):
+    try:
+        subprocess.run(
+            [PYTHON, "-m", module_name],
+            check=True
+        )
+    except subprocess.CalledProcessError as e:
+        messagebox.showerror(
+            "Ошибка",
+            f"Ошибка при запуске:\n{module_name}\n\n{e}"
+        )
+
+
+# -----------------------------
+# Действия кнопок
+# -----------------------------
+def edit_action():
+    run_module("sobv.view_ballast_db")
+
+
+def deduplicate_action():
+    run_module("sobv.deduplicate_work_sessions")
+
+
+def manual_delete_action():
+    run_module("sobv.admin_delete_rows")
+
+
+# -----------------------------
+# GUI
+# -----------------------------
+def main():
+    root = tk.Tk()
+    root.title("Администрирование БД балласта")
+    root.geometry("420x320")
+    root.resizable(False, False)
+
+    frame = ttk.Frame(root, padding=20)
+    frame.pack(expand=True, fill="both")
+
+    ttk.Label(
+        frame,
+        text="Режим администратора",
+        font=("Segoe UI", 16, "bold")
+    ).pack(pady=10)
+
+    ttk.Label(
+        frame,
+        text="Выберите необходимое действие",
+        font=("Segoe UI", 10)
+    ).pack(pady=5)
+
+    ttk.Separator(frame).pack(fill="x", pady=10)
+
+    ttk.Button(
+        frame,
+        text="✏️ Редактирование записей",
+        command=edit_action,
+        width=40
+    ).pack(pady=6)
+
+    ttk.Button(
+        frame,
+        text="🧹 Удаление дубликатов",
+        command=deduplicate_action,
+        width=40
+    ).pack(pady=6)
+
+    ttk.Button(
+        frame,
+        text="❌ Ручное удаление записей",
+        command=manual_delete_action,
+        width=40
+    ).pack(pady=6)
+
+    ttk.Separator(frame).pack(fill="x", pady=12)
+
+    ttk.Button(
+        frame,
+        text="Закрыть",
+        command=root.destroy,
+        width=40
+    ).pack(pady=6)
+
+    root.mainloop()
+
+
+# -----------------------------
+if __name__ == "__main__":
+    main()
+
+
+# END FILE CONTENTS
+
+
+# File: sync_raw_to_app.py
+
+from __future__ import annotations
+
+import sys
+import sqlite3
+import subprocess
+from pathlib import Path
+from datetime import datetime
+
+
+# -------------------------------------------------
+# Пути проекта
+# -------------------------------------------------
+
+if getattr(sys, "frozen", False):
+    BASE_DIR = Path(sys.executable).resolve().parent
+else:
+    BASE_DIR = Path(__file__).resolve().parent.parent
+DATA_DIR = BASE_DIR / "data"
+
+RAW_DIR = DATA_DIR / "03_raw_dumps"
+RAW_DB_DIR = RAW_DIR / "database"
+
+APP_DB_DIR = DATA_DIR / "02_app_db"
+APP_DB = APP_DB_DIR / "ballast_app.db"
+
+
+# -------------------------------------------------
+# Утилиты
+# -------------------------------------------------
+
+def run_module_capture(mod: str) -> str:
+    """
+    Запускает модуль, печатает его stdout "как есть" и возвращает stdout текстом.
+    """
+    print(f"▶ Запуск {mod}")
+    p = subprocess.run(
+        [sys.executable, "-m", mod],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    if p.stdout:
+        print(p.stdout.rstrip())
+    if p.stderr:
+        # stderr не считаем фатальным, но показываем
+        print(p.stderr.rstrip())
+    return p.stdout or ""
+
+
+def die(msg: str) -> None:
+    print(f"❌ {msg}")
+    sys.exit(1)
+
+
+def parse_dt_min(s: str) -> datetime:
+    # формат: "YYYY-MM-DD HH:MM"
+    return datetime.strptime(s.strip(), "%Y-%m-%d %H:%M")
+
+
+# -------------------------------------------------
+# Проверка raw-выгрузки
+# -------------------------------------------------
+
+def check_raw_structure() -> None:
+    if not RAW_DIR.exists():
+        die(
+            "Папка 03_raw_dumps отсутствует.\n"
+            "Создайте её и положите туда raw-выгрузку."
+        )
+
+    if not RAW_DB_DIR.exists():
+        die(
+            "В 03_raw_dumps нет папки database.\n"
+            "Ожидаем структуру: 03_raw_dumps/database/..."
+        )
+
+    required = {
+        RAW_DB_DIR / "ALARM" / "ALARM_64.db",
+        RAW_DB_DIR / "Cycle" / "Cycle_2.db",
+        RAW_DB_DIR / "Flow" / "Flow_1.db",
+    }
+
+    missing = [str(p) for p in required if not p.exists()]
+
+    if missing:
+        die(
+            "Отсутствуют необходимые файлы raw-выгрузки:\n"
+            + "\n".join(missing)
+        )
+
+    print("✓ Raw-выгрузка найдена и валидна")
+
+
+# -------------------------------------------------
+# Создание БД приложения
+# -------------------------------------------------
+
+def init_app_db() -> None:
+    APP_DB_DIR.mkdir(parents=True, exist_ok=True)
+
+    conn = sqlite3.connect(APP_DB)
+    cur = conn.cursor()
+
+    try:
+        # ❗ ВАЖНО: пересоздаём таблицу
+        cur.executescript("""
+
+
+        CREATE TABLE IF NOT EXISTS work_sessions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+
+            location TEXT,
+
+            process_type TEXT NOT NULL,
+            start_operation TEXT NOT NULL,
+            stop_operation  TEXT NOT NULL,
+            notes TEXT,
+
+            volume_m3 REAL,
+
+            ch0_min REAL,
+            ch0_max REAL,
+            ch1_avg REAL,
+            ch3_avg REAL,
+            ch4_avg REAL,
+            ch5_avg REAL,
+            ch6_avg REAL,
+            ch7_min REAL,
+            ch7_max REAL,
+            ch8_avg REAL,
+
+            ch00 REAL,
+            ch11 REAL,
+            ch22 REAL,
+            ch33 REAL
+        );
+        """)
+        conn.commit()
+
+        print(f"✓ БД приложения пересоздана: {APP_DB}")
+
+    finally:
+        conn.close()
+
+
+# -------------------------------------------------
+# Парсинг вывода sobv.calc_cycles
+# -------------------------------------------------
+# Пример строки:
+# Прием балласта: 2025-11-04 19:13 -> 2025-11-04 22:31 | Ошибки: ['Lamp fault#5', ...]
+# Откачка балласта: 2025-11-16 22:23 -> 2025-11-17 02:05 | Ошибки: [...]
+# -------------------------------------------------
+
+def parse_calc_cycles_output(text: str) -> list[dict]:
+    ops: list[dict] = []
+    for line in (text or "").splitlines():
+        line = line.strip()
+        if "->" not in line or ":" not in line:
+            continue
+        if "Прием балласта:" not in line and "Откачка балласта:" not in line:
+            continue
+
+        # process_type
+        if line.startswith("Прием балласта:"):
+            ptype = "Прием балласта"
+            rest = line[len("Прием балласта:"):].strip()
+        elif line.startswith("Откачка балласта:"):
+            ptype = "Откачка балласта"
+            rest = line[len("Откачка балласта:"):].strip()
+        else:
+            continue
+
+        # split "start -> stop | ..."
+        if "|" in rest:
+            left, right = rest.split("|", 1)
+            right = right.strip()
+        else:
+            left, right = rest, ""
+
+        if "->" not in left:
+            continue
+
+        start_s, stop_s = [x.strip() for x in left.split("->", 1)]
+
+        # берём до минут (обрезка)
+        start_min = start_s[:16]
+        stop_min = stop_s[:16]
+
+        notes = ""
+        # right: "Ошибки: [...]"
+        if "Ошибки:" in right:
+            notes = right.split("Ошибки:", 1)[1].strip()
+
+        ops.append({
+            "process_type": ptype,
+            "start_operation": start_min,
+            "stop_operation": stop_min,   # это и есть resume_time(min)
+            "notes": notes,
+        })
+
+    return ops
+
+
+# -------------------------------------------------
+# Парсинг sobv.parse_flow_stats (volume)
+# -------------------------------------------------
+# Вывод:
+# 2025-11-04 22:25 | 2025-11-04 22:31 | 2036.0
+# -------------------------------------------------
+
+def parse_flow_volume_output(text: str) -> dict[str, dict]:
+    out: dict[str, dict] = {}
+    for line in (text or "").splitlines():
+        line = line.strip()
+        if "|" not in line:
+            continue
+        # пропускаем шапки
+        if line.startswith("time (min)") or line.startswith("-") or "Найдено" in line or "===" in line:
+            continue
+
+        parts = [p.strip() for p in line.split("|")]
+        if len(parts) != 3:
+            continue
+
+        time_min, resume_min, vol_s = parts
+        if not time_min or not resume_min:
+            continue
+        if vol_s.upper() == "NONE":
+            continue
+
+        try:
+            volume = float(vol_s)
+        except Exception:
+            continue
+
+        out[resume_min] = {
+            "time_min": time_min,
+            "resume_min": resume_min,
+            "volume_m3": volume,
+        }
+
+    return out
+
+
+# -------------------------------------------------
+# Парсинг sobv.parse_flow_d (каналы)
+# -------------------------------------------------
+# Строка:
+# time | resume | ch0_min | ch0_max | ch1_min | ch1_max | ch3 | ch4 | ch5 | ch6 | ch7_min | ch7_max | ch8
+# -------------------------------------------------
+
+def parse_flow_d_output(text: str) -> dict[str, dict]:
+    out: dict[str, dict] = {}
+    for line in (text or "").splitlines():
+        line = line.strip()
+        if "|" not in line:
+            continue
+        if line.startswith("time (min)") or line.startswith("-") or "Найдено" in line or "===" in line or "✓" in line:
+            continue
+
+        parts = [p.strip() for p in line.split("|")]
+        if len(parts) != 13:
+            continue
+
+        (
+            time_min,
+            resume_min,
+            ch0_min,
+            ch0_max,
+            ch1_min,
+            ch1_max,
+            ch3,
+            ch4,
+            ch5,
+            ch6,
+            ch7_min,
+            ch7_max,
+            ch8,
+        ) = parts
+
+        def f(x: str):
+            if not x or x.upper() == "NONE":
+                return None
+            try:
+                return float(x)
+            except Exception:
+                return None
+
+        out[resume_min] = {
+            "time_min": time_min,
+            "resume_min": resume_min,
+            "ch0_min": f(ch0_min),
+            "ch0_max": f(ch0_max),
+            "ch1_min": f(ch1_min),
+            "ch1_max": f(ch1_max),
+            "ch3": f(ch3),
+            "ch4": f(ch4),
+            "ch5": f(ch5),
+            "ch6": f(ch6),
+            "ch7_min": f(ch7_min),
+            "ch7_max": f(ch7_max),
+            "ch8": f(ch8),
+        }
+
+    return out
+
+
+# -------------------------------------------------
+# JOIN (пункт 5)
+# -------------------------------------------------
+
+def join_by_resume_time(
+    volumes: dict[str, dict],
+    stats: dict[str, dict],
+) -> list[dict]:
+    """
+    Возвращает строки:
+    time(min) | resume(min) | volume | ch0..ch8 (из parse_flow_d)
+    """
+    keys = sorted(set(volumes.keys()) & set(stats.keys()))
+    rows: list[dict] = []
+    for k in keys:
+        row = {}
+        row.update(stats[k])
+        row["volume_m3"] = volumes[k]["volume_m3"]
+        rows.append(row)
+    return rows
+
+
+# -------------------------------------------------
+# Добавляем process_type/start/notes из calc_cycles (пункт 6)
+# -------------------------------------------------
+
+def enrich_with_cycles(joined_rows: list[dict], cycles_ops: list[dict]) -> list[dict]:
+    """
+    Ключ: resume_time(min) == stop_operation(min)
+    Если по одному stop есть несколько строк из calc_cycles:
+      берём ту, у которой start ближе к stop (максимальный start)
+    """
+    # индекс stop_operation -> список кандидатов
+    idx: dict[str, list[dict]] = {}
+    for op in cycles_ops:
+        idx.setdefault(op["stop_operation"], []).append(op)
+
+    enriched: list[dict] = []
+
+    for r in joined_rows:
+        resume = r["resume_min"]
+        cands = idx.get(resume, [])
+        if not cands:
+            continue
+
+        stop_dt = parse_dt_min(resume)
+        # выбираем start ближе к stop => max(start_dt)
+        best = None
+        best_start = None
+        for c in cands:
+            try:
+                sdt = parse_dt_min(c["start_operation"])
+            except Exception:
+                continue
+            if sdt > stop_dt:
+                continue
+            if best is None or sdt > best_start:
+                best = c
+                best_start = sdt
+
+        if not best:
+            continue
+
+        enriched.append({
+            "process_type": best["process_type"],
+            "start_operation": best["start_operation"],
+            "stop_operation": best["stop_operation"],  # == resume_min
+            "notes": best.get("notes", "") or "",
+            "volume_m3": r.get("volume_m3"),
+            "ch0_min": r.get("ch0_min"),
+            "ch0_max": r.get("ch0_max"),
+            "ch1_min": r.get("ch1_min"),
+            "ch1_max": r.get("ch1_max"),
+            "ch3": r.get("ch3"),
+            "ch4": r.get("ch4"),
+            "ch5": r.get("ch5"),
+            "ch6": r.get("ch6"),
+            "ch7_min": r.get("ch7_min"),
+            "ch7_max": r.get("ch7_max"),
+            "ch8": r.get("ch8"),
+        })
+
+    return enriched
+
+
+# -------------------------------------------------
+# Запись в ballast_app.db
+# -------------------------------------------------
+
+def write_work_sessions(rows: list[dict]) -> int:
+    conn = sqlite3.connect(APP_DB)
+    cur = conn.cursor()
+    try:
+        # перезаписываем
+        #cur.execute("DELETE FROM work_sessions;")
+        #conn.commit()
+
+        for r in rows:
+            cur.execute("""
+                INSERT INTO work_sessions (
+                    process_type,
+                    start_operation,
+                    stop_operation,
+                    notes,
+                    volume_m3,
+                    ch0_min, ch0_max,
+                    ch1_avg,
+                    ch3_avg, ch4_avg, ch5_avg, ch6_avg,
+                    ch7_min, ch7_max,
+                    ch8_avg
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, (
+                r["process_type"],
+                r["start_operation"],
+                r["stop_operation"],
+                r.get("notes", ""),
+                r.get("volume_m3"),
+                r.get("ch0_min"),
+                r.get("ch0_max"),
+                # в твоей логике это min/max, но колонка называется ch1_avg
+                # кладём сюда max как "производительность", чтобы не терять значение
+                r.get("ch1_max"),
+                r.get("ch3"),
+                r.get("ch4"),
+                r.get("ch5"),
+                r.get("ch6"),
+                r.get("ch7_min"),
+                r.get("ch7_max"),
+                r.get("ch8"),
+            ))
+
+        conn.commit()
+        return len(rows)
+    finally:
+        conn.close()
+
+
+# -------------------------------------------------
+# Главная точка
+# -------------------------------------------------
+
+def main() -> None:
+    print("=== SYNC RAW → APP (NEW PIPELINE) ===")
+
+    check_raw_structure()
+    init_app_db()
+
+    # 2) calc_cycles
+    calc_out = run_module_capture("sobv.calc_cycles")
+    cycles_ops = parse_calc_cycles_output(calc_out)
+
+    # 3) parse_flow_stats (volume)
+    vol_out = run_module_capture("sobv.parse_flow_stats")
+    volumes = parse_flow_volume_output(vol_out)
+
+    # 4) parse_flow_d (channels)
+    d_out = run_module_capture("sobv.parse_flow_d")
+    stats = parse_flow_d_output(d_out)
+
+    # 5) join volume+channels by resume_time
+    joined = join_by_resume_time(volumes, stats)
+
+    print("\n=== JOINED RESULT (by resume_time(min)) ===")
+    print("time (min)  | resume_time (min) | volume m3 | Ch0min | Ch0max | Ch1min | Ch1max | Ch3 | Ch4 | Ch5 | Ch6 | Ch7min | Ch7max | Ch8")
+    print("-" * 140)
+    for r in joined:
+        print(
+            f"{r['time_min']} | {r['resume_min']} | {r.get('volume_m3')} | "
+            f"{r.get('ch0_min')} | {r.get('ch0_max')} | {r.get('ch1_min')} | {r.get('ch1_max')} | "
+            f"{r.get('ch3')} | {r.get('ch4')} | {r.get('ch5')} | {r.get('ch6')} | "
+            f"{r.get('ch7_min')} | {r.get('ch7_max')} | {r.get('ch8')}"
+        )
+
+    # 6) добавляем calc_cycles по resume_time(min)
+    final_rows = enrich_with_cycles(joined, cycles_ops)
+
+    print("\n=== FINAL RESULT (process_type + start/stop + note) ===")
+    print("process_type | start_operation | stop_operation | volume m3 | Ch0min | Ch0max | Ch1min | Ch1max | Ch3 | Ch4 | Ch5 | Ch6 | Ch7min | Ch7max | Ch8 | note")
+    print("-" * 180)
+    for r in final_rows:
+        print(
+            f"{r['process_type']} | {r['start_operation']} | {r['stop_operation']} | {r.get('volume_m3')} | "
+            f"{r.get('ch0_min')} | {r.get('ch0_max')} | {r.get('ch1_min')} | {r.get('ch1_max')} | "
+            f"{r.get('ch3')} | {r.get('ch4')} | {r.get('ch5')} | {r.get('ch6')} | "
+            f"{r.get('ch7_min')} | {r.get('ch7_max')} | {r.get('ch8')} | {r.get('notes','')}"
+        )
+
+    # 7) запись в БД
+    written = write_work_sessions(final_rows)
+    print(f"\n✓ work_sessions записаны: {written}")
+    print("=== ГОТОВО ===")
+
+
+if __name__ == "__main__":
+    main()
+
+
+# END FILE CONTENTS
+
+
+# File: gui_fill_bwts_template.py
+
+from __future__ import annotations
+from datetime import datetime
+
+import tkinter as tk
+from tkinter import ttk
+from pathlib import Path
+import webbrowser
+from sobv.select_bwts_operation import select_ballast_operation
+from pathlib import Path
+import sys
+
+if getattr(sys, "frozen", False):
+    BASE_DIR = Path(sys.executable).resolve().parent
+else:
+    BASE_DIR = Path(__file__).resolve().parent.parent
+TEMPLATE_PATH = BASE_DIR / "data/04_templates/bwts_operation_report.html"
+OUTPUT_PATH = BASE_DIR / "data/05_reports/bwts_operation_report_filled.html"
+
+OUTPUT_PATH.parent.mkdir(parents=True, exist_ok=True)
+
+# -------------------------------------------------
+# ЖЁСТКО ЗАФИКСИРОВАННЫЕ ДАННЫЕ СУДНА
+# -------------------------------------------------
+FIXED_SHIP_DATA = {
+    "SHIP_NAME": "Assia / Ассия",
+    "OWNER": "Prime Shipping LLC / Прайм Шиппинг",
+    "FLAG": "Russia / Россия",
+    "GROSS_TONNAGE": "5167",
+    "TYPE": "Oil / Chemical tanker / Танкер / Химовоз",
+    "IMO": "9624304",
+    "CALL_SIGN": "UBKI5",
+    "TOTAL_BW_ON_BOARD": "4061.36",
+}
+
+# -------------------------------------------------
+# ЗАГЛУШКИ (ПОТОМ ЗАМЕНИМ ЛОГИКОЙ)
+# -------------------------------------------------
+AUTO_SRC_DATE = "2025-11-16"
+AUTO_SRC_PORT = "NOVOROSSIYSK"
+
+AUTO_MGMT_DATE = "2025-11-17"
+AUTO_MGMT_START = "42°30'N / 037°40'E"
+
+AUTO_DIS_DATE = "2025-11-18"
+AUTO_DIS_PORT = "TUAPSE"
+
+# -------------------------------------------------
+# ФУНКЦИИ-МОСТЫ (КНОПКА → ЗАГЛУШКИ)
+# -------------------------------------------------
+
+def set_src_context(date: str, port: str):
+    global AUTO_SRC_DATE, AUTO_SRC_PORT
+    AUTO_SRC_DATE = date
+    AUTO_SRC_PORT = port
+
+
+def set_mgmt_context(date: str, start: str):
+    global AUTO_MGMT_DATE, AUTO_MGMT_START
+    AUTO_MGMT_DATE = date
+    AUTO_MGMT_START = start
+
+
+def set_dis_context(date: str, port: str):
+    global AUTO_DIS_DATE, AUTO_DIS_PORT
+    AUTO_DIS_DATE = date
+    AUTO_DIS_PORT = port
+
+
+
+def run_gui():
+    html = TEMPLATE_PATH.read_text(encoding="utf-8")
+
+    root = tk.Tk()
+    root.title("BWTS OPERATION REPORT")
+    root.geometry("1400x800")
+
+    canvas = tk.Canvas(root)
+    scrollbar = ttk.Scrollbar(root, orient="vertical", command=canvas.yview)
+    content = ttk.Frame(canvas)
+
+    content.bind(
+        "<Configure>",
+        lambda e: canvas.configure(scrollregion=canvas.bbox("all"))
+    )
+
+    canvas.create_window((0, 0), window=content, anchor="nw")
+    canvas.configure(yscrollcommand=scrollbar.set)
+
+    canvas.pack(side="left", fill="both", expand=True)
+    scrollbar.pack(side="right", fill="y")
+
+    entries: dict[str, tk.StringVar] = {}
+    entries["IMO_GUIDELINES"] = tk.StringVar(value="Yes / Да")
+    entries["RESP_OFFICER"] = tk.StringVar()
+
+    # ================= SHIP INFORMATION =================
+    ship = ttk.LabelFrame(content, text="1. SHIP INFORMATION")
+    ship.grid(row=0, column=0, padx=10, pady=10, sticky="ew")
+
+    ship.grid_columnconfigure(1, weight=1)
+    ship.grid_columnconfigure(3, weight=1)
+
+    fields = [
+        ("Ship Name", "SHIP_NAME"),
+        ("Type", "TYPE"),
+        ("Owner", "OWNER"),
+        ("IMO", "IMO"),
+        ("Flag", "FLAG"),
+        ("Call Sign", "CALL_SIGN"),
+        ("Gross Tonnage", "GROSS_TONNAGE"),
+        ("Arrival Date", "ARRIVAL_DATE"),
+        ("Last Port", "LAST_PORT"),
+        ("Arrival Port", "ARRIVAL_PORT"),
+        ("Next Port", "NEXT_PORT"),
+        ("Agent", "AGENT"),
+        ("Total BW on Board", "TOTAL_BW_ON_BOARD"),
+        ("Total Capacity", "TOTAL_CAPACITY"),
+    ]
+
+    for i, (label, key) in enumerate(fields):
+        r = i // 2
+        c = (i % 2) * 2
+
+        ttk.Label(ship, text=label).grid(
+            row=r, column=c, sticky="w", padx=4, pady=3
+        )
+
+        var = tk.StringVar()
+        entry = ttk.Entry(ship, textvariable=var, width=35)
+        entry.grid(row=r, column=c + 1, padx=4, pady=3)
+
+        if key in FIXED_SHIP_DATA:
+            var.set(FIXED_SHIP_DATA[key])
+            entry.state(["readonly"])
+
+        entries[key] = var
+
+     # ================= КНОПКИ АВТОЗАПОЛНЕНИЯ =================
+    btns = ttk.LabelFrame(content, text="Автозаполнение по БД")
+    btns.grid(row=2, column=0, padx=10, pady=10, sticky="w")
+
+
+    def fill_src():
+        selected = select_ballast_operation()
+        if selected:
+            date, port = selected
+            set_src_context(date, port)
+
+
+    def fill_mgmt():
+        selected = select_ballast_operation()
+        if selected:
+           date, start = selected
+           set_mgmt_context(date, start)
+
+
+    def fill_dis():
+        selected = select_ballast_operation()
+        if selected:
+            date, port = selected
+            set_dis_context(date, port)
+
+
+    ttk.Button(
+        btns,
+        text="Заполнить приём",
+        command=fill_src,
+        width=25
+    ).grid(row=0, column=0, padx=5, pady=5)
+
+    ttk.Button(
+        btns,
+        text="Заполнить смену",
+        command=fill_mgmt,
+        width=25
+    ).grid(row=0, column=1, padx=5, pady=5)
+
+    ttk.Button(
+        btns,
+        text="Заполнить откачку",
+        command=fill_dis,
+         width=25
+    ).grid(row=0, column=2, padx=5, pady=5)
+
+
+    #=============================================================
+    def open_footer_dialog():
+        win = tk.Toplevel(root)
+        win.title("IMO Guidelines & Responsible Officer")
+        win.geometry("520x260")
+        win.resizable(False, False)
+        win.grab_set()
+
+        # --- IMO GUIDELINES ---
+        frame_imo = ttk.LabelFrame(
+        win,
+        text="5. IMO Ballast Water Guidelines (A.868(20))"
+        )
+        frame_imo.pack(fill="x", padx=10, pady=10)
+
+        imo_var = tk.StringVar(value=entries["IMO_GUIDELINES"].get())
+
+        ttk.Radiobutton(
+            frame_imo,
+            text="Yes / Да",
+            variable=imo_var,
+            value="Yes / Да"
+        ).pack(anchor="w", padx=10)
+
+        ttk.Radiobutton(
+            frame_imo,
+            text="No / Нет",
+            variable=imo_var,
+            value="No / Нет"
+        ).pack(anchor="w", padx=10)
+
+        # --- RESPONSIBLE OFFICER ---
+        frame_off = ttk.LabelFrame(
+            win,
+            text="6. Responsible Officer (Printed name, title, signature)"
+        )
+        frame_off.pack(fill="x", padx=10, pady=10)
+
+        officer_var = tk.StringVar(value=entries["RESP_OFFICER"].get())
+
+        ttk.Label(
+            frame_off,
+            text="Name and title:"
+        ).pack(anchor="w", padx=10)
+
+        ttk.Entry(
+            frame_off,
+            textvariable=officer_var,
+            width=60
+        ).pack(padx=10, pady=5)
+
+         # --- BUTTONS ---
+        btns = ttk.Frame(win)
+        btns.pack(pady=10)
+
+        def save_and_close():
+            entries["IMO_GUIDELINES"].set(imo_var.get())
+            entries["RESP_OFFICER"].set(officer_var.get())
+            win.destroy()
+
+        ttk.Button(
+            btns,
+            text="OK / Save",
+            command=save_and_close,
+            width=20
+        ).pack(side="left", padx=5)
+
+        ttk.Button(
+            btns,
+            text="Cancel",
+            command=win.destroy,
+            width=20
+        ).pack(side="left", padx=5)
+
+
+
+
+
+
+        # ================= BALLAST WATER TANKS =================
+    tanks_info = ttk.LabelFrame(content, text="3. BALLAST WATER TANKS")
+    tanks_info.grid(row=1, column=0, padx=10, pady=10, sticky="ew")
+
+    TOTAL_TANKS = 15  # фиксировано по шаблону
+
+    info_fields = [
+        ("Total number of ballast tanks", "TOTAL_TANKS", str(TOTAL_TANKS)),
+        ("No. of tanks in ballast", "NO_TANKS_IN_BALLAST", ""),
+        ("No. of tanks exchanged", "NO_TANKS_EXCHANGED", ""),
+        ("No. of tanks not exchanged", "NO_TANKS_NOT_EXCHANGED", ""),
+        ("Were treated using BWMS", "BWMS_TREATED", "Yes"),
+        ("Manufacturer & model BWMS", "BWMS", "BWTS"),
+    ]
+
+    for r, (label, key, default) in enumerate(info_fields):
+        ttk.Label(
+            tanks_info,
+            text=label
+        ).grid(row=r, column=0, sticky="w", padx=5, pady=3)
+
+        var = tk.StringVar(value=default)
+        entry = ttk.Entry(
+            tanks_info,
+            textvariable=var,
+            width=30
+        )
+        entry.grid(row=r, column=1, padx=5, pady=3)
+
+        # Жёстко фиксируем то, что не должно редактироваться
+        if key in {"TOTAL_TANKS", "BWMS_TREATED"}:
+            entry.state(["readonly"])
+
+        entries[key] = var
+
+
+
+
+
+
+    # ================= BALLAST WATER HISTORY =================
+    history = ttk.LabelFrame(content, text="4. BALLAST WATER HISTORY")
+    history.grid(row=3, column=0, padx=10, pady=10, sticky="ew")
+
+    headers = [
+        "Tank", "SRC Date", "SRC Port", "SRC Vol",
+        "MGMT Date", "MGMT Start", "MGMT End", "MGMT Vol", "Exch %",
+        "DIS Date", "DIS Port", "DIS Vol", "Sal ‰"
+    ]
+
+    for col, h in enumerate(headers):
+        ttk.Label(history, text=h, font=("Segoe UI", 9, "bold")).grid(row=0, column=col, padx=3)
+
+    tanks = [
+        "FP",
+        "WB1P", "WB1S",
+        "WB2P", "WB2S",
+        "WB3P", "WB3S",
+        "WB4P", "WB4S",
+        "WB5P", "WB5S",
+        "WB6P", "WB6S",
+        "WB7P", "WB7S",
+    ]
+
+    for r, tank in enumerate(tanks, start=1):
+        ttk.Label(history, text=tank).grid(row=r, column=0)
+
+        # ---------- SRC ----------
+        src_date = tk.StringVar()
+        src_port = tk.StringVar()
+        src_vol = tk.StringVar()
+
+        entries[f"{tank}_SRC_DATE"] = src_date
+        entries[f"{tank}_SRC_PORT"] = src_port
+        entries[f"{tank}_SRC_VOL"] = src_vol
+
+        ttk.Entry(history, textvariable=src_date, width=10, state="readonly").grid(row=r, column=1)
+        ttk.Entry(history, textvariable=src_port, width=12, state="readonly").grid(row=r, column=2)
+        ttk.Entry(history, textvariable=src_vol, width=10).grid(row=r, column=3)
+
+        def on_src_volume_change(*_, t=tank):
+            if entries[f"{t}_SRC_VOL"].get().strip():
+                entries[f"{t}_SRC_DATE"].set(AUTO_SRC_DATE)
+                entries[f"{t}_SRC_PORT"].set(AUTO_SRC_PORT)
+            else:
+                entries[f"{t}_SRC_DATE"].set("")
+                entries[f"{t}_SRC_PORT"].set("")
+
+        src_vol.trace_add("write", on_src_volume_change)
+
+        # ---------- MGMT ----------
+        mgmt_date = tk.StringVar()
+        mgmt_start = tk.StringVar()
+        mgmt_end = tk.StringVar()
+        mgmt_vol = tk.StringVar()
+        mgmt_exch = tk.StringVar()
+
+        entries[f"{tank}_MGMT_DATE"] = mgmt_date
+        entries[f"{tank}_MGMT_START"] = mgmt_start
+        entries[f"{tank}_MGMT_END"] = mgmt_end
+        entries[f"{tank}_MGMT_VOL"] = mgmt_vol
+        entries[f"{tank}_MGMT_EXCH"] = mgmt_exch
+
+        ttk.Entry(history, textvariable=mgmt_date, width=10, state="readonly").grid(row=r, column=4)
+        ttk.Entry(history, textvariable=mgmt_start, width=12, state="readonly").grid(row=r, column=5)
+        ttk.Entry(history, textvariable=mgmt_end, width=12).grid(row=r, column=6)
+        ttk.Entry(history, textvariable=mgmt_vol, width=10).grid(row=r, column=7)
+        ttk.Entry(history, textvariable=mgmt_exch, width=8).grid(row=r, column=8)
+
+        def on_mgmt_volume_change(*_, t=tank):
+            if entries[f"{t}_MGMT_VOL"].get().strip():
+                entries[f"{t}_MGMT_DATE"].set(AUTO_MGMT_DATE)
+                entries[f"{t}_MGMT_START"].set(AUTO_MGMT_START)
+            else:
+                entries[f"{t}_MGMT_DATE"].set("")
+                entries[f"{t}_MGMT_START"].set("")
+
+        mgmt_vol.trace_add("write", on_mgmt_volume_change)
+
+        # ---------- DIS ----------
+        dis_date = tk.StringVar()
+        dis_port = tk.StringVar()
+        dis_vol = tk.StringVar()
+        dis_sal = tk.StringVar()
+
+        entries[f"{tank}_DIS_DATE"] = dis_date
+        entries[f"{tank}_DIS_PORT"] = dis_port
+        entries[f"{tank}_DIS_VOL"] = dis_vol
+        entries[f"{tank}_DIS_SAL"] = dis_sal
+
+        ttk.Entry(history, textvariable=dis_date, width=10, state="readonly").grid(row=r, column=9)
+        ttk.Entry(history, textvariable=dis_port, width=12, state="readonly").grid(row=r, column=10)
+        ttk.Entry(history, textvariable=dis_vol, width=10).grid(row=r, column=11)
+        ttk.Entry(history, textvariable=dis_sal, width=8).grid(row=r, column=12)
+
+        def on_dis_volume_change(*_, t=tank):
+            if entries[f"{t}_DIS_VOL"].get().strip():
+                entries[f"{t}_DIS_DATE"].set(AUTO_DIS_DATE)
+                entries[f"{t}_DIS_PORT"].set(AUTO_DIS_PORT)
+            else:
+                entries[f"{t}_DIS_DATE"].set("")
+                entries[f"{t}_DIS_PORT"].set("")
+
+        dis_vol.trace_add("write", on_dis_volume_change)
+
+    # ================= SAVE =================
+    def save():
+        result = html
+
+        for k, v in entries.items():
+            value = v.get().strip()
+            if not value:
+                value = "----"
+
+            result = result.replace(f"{{{{{k}}}}}", value)
+
+         # --- уникальное имя файла ---
+        timestamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
+        filename = f"bwts_operation_report_{timestamp}.html"
+        output_path = OUTPUT_PATH.parent / filename
+
+        output_path.write_text(result, encoding="utf-8")
+        webbrowser.open(output_path.as_uri())
+
+        OUTPUT_PATH.write_text(result, encoding="utf-8")
+        webbrowser.open(OUTPUT_PATH.as_uri())
+    ttk.Button(
+    content,
+        text="IMO Guidelines & Responsible Officer",
+        command=open_footer_dialog,
+        width=45
+    ).grid(row=6, column=0, pady=10)
+    ttk.Button(
+        content,
+        text="Сохранить и открыть HTML",
+        command=save,
+        width=40
+    ).grid(row=5, column=0, pady=20)
+
+    root.mainloop()
+
+
+if __name__ == "__main__":
+    run_gui()
+
+
+# END FILE CONTENTS
+
+
+# File: select_bwts_operation.py
+
+# sobv/select_bwts_operation.py
+from __future__ import annotations
+import sqlite3
+import tkinter as tk
+from tkinter import ttk, messagebox
+from pathlib import Path
+
+
+import sys
+
+if getattr(sys, "frozen", False):
+    BASE_DIR = Path(sys.executable).resolve().parent
+else:
+    BASE_DIR = Path(__file__).resolve().parent.parent
+DB_PATH = BASE_DIR / "data/02_app_db/ballast_app.db"
+
+
+def select_ballast_operation() -> tuple[str, str] | None:
+    root = tk.Toplevel()
+    root.title("Выбор балластной операции")
+    root.geometry("500x400")
+    root.resizable(False, False)
+
+    result = None
+
+    ttk.Label(root, text="Период С (YYYY-MM)").pack()
+    from_var = tk.StringVar()
+    ttk.Entry(root, textvariable=from_var).pack()
+
+    ttk.Label(root, text="Период ПО (YYYY-MM)").pack()
+    to_var = tk.StringVar()
+    ttk.Entry(root, textvariable=to_var).pack()
+
+    listbox = tk.Listbox(root, height=10)
+    listbox.pack(fill="both", expand=True, pady=10)
+
+    operations = []
+
+    def search():
+        listbox.delete(0, tk.END)
+        conn = sqlite3.connect(DB_PATH)
+        conn.row_factory = sqlite3.Row
+        cur = conn.cursor()
+
+        rows = cur.execute("""
+            SELECT substr(stop_operation,1,10) AS date, location
+            FROM work_sessions
+            WHERE process_type LIKE '%балласт%'
+              AND substr(stop_operation,1,7) BETWEEN ? AND ?
+            ORDER BY stop_operation
+        """, (from_var.get(), to_var.get())).fetchall()
+
+        conn.close()
+
+        if not rows:
+            messagebox.showinfo("Нет данных", "Операции не найдены")
+            return
+
+        operations.clear()
+        for r in rows:
+            operations.append((r["date"], r["location"]))
+            listbox.insert(tk.END, f"{r['date']} | {r['location']}")
+
+    def confirm():
+        nonlocal result
+        sel = listbox.curselection()
+        if not sel:
+            return
+        result = operations[sel[0]]
+        root.destroy()
+
+    ttk.Button(root, text="Найти", command=search).pack()
+    ttk.Button(root, text="Выбрать", command=confirm).pack()
+
+    root.grab_set()
+    root.wait_window()
+    return result
+
+
+# END FILE CONTENTS
+
+
+# File: import_flow.py
+
+from pathlib import Path
+import sqlite3
+
+
+import sys
+
+if getattr(sys, "frozen", False):
+    BASE_DIR = Path(sys.executable).resolve().parent
+else:
+    BASE_DIR = Path(__file__).resolve().parent.parent
+
+RAW_FLOW_DB = BASE_DIR / "data/03_raw_dumps/database/Flow/Flow_1.db"
+OUT_DB = BASE_DIR / "data/02_app_db/flow.db"
+
+
+def recreate_schema(conn: sqlite3.Connection):
+    cur = conn.cursor()
+    cur.executescript("""
+        DROP TABLE IF EXISTS flow;
+        CREATE TABLE flow (
+            time TEXT,
+            ch0 REAL,
+            ch1 REAL,
+            ch2 REAL,
+            ch3 REAL,
+            ch4 REAL,
+            ch5 REAL,
+            ch6 REAL,
+            ch7 REAL,
+            ch8 REAL
+        );
+        CREATE INDEX IF NOT EXISTS idx_flow_time ON flow(time);
+    """)
+    conn.commit()
+
+
+def list_day_tables(conn: sqlite3.Connection):
+    cur = conn.cursor()
+    rows = cur.execute("""
+        SELECT name
+        FROM sqlite_master
+        WHERE type='table'
+          AND name GLOB '2025-*'
+        ORDER BY name;
+    """).fetchall()
+    return [r[0] for r in rows]
+
+
+def import_flow():
+    print("=== IMPORT FLOW (MERGE ALL DAYS) ===")
+
+    if not RAW_FLOW_DB.exists():
+        raise FileNotFoundError(f"Нет Flow DB: {RAW_FLOW_DB}")
+
+    OUT_DB.parent.mkdir(parents=True, exist_ok=True)
+
+    src = sqlite3.connect(RAW_FLOW_DB)
+    dst = sqlite3.connect(OUT_DB)
+
+    try:
+        recreate_schema(dst)
+        dst_cur = dst.cursor()
+
+        day_tables = list_day_tables(src)
+        print(f"Найдено таблиц дней: {len(day_tables)}")
+
+        total = 0
+        for table in day_tables:
+            rows = src.execute(f"""
+                SELECT time, ch0, ch1, ch2, ch3, ch4, ch5, ch6, ch7, ch8
+                FROM "{table}"
+                ORDER BY time
+            """).fetchall()
+
+            if not rows:
+                continue
+
+            for r in rows:
+                dst_cur.execute(
+                    "INSERT INTO flow VALUES (?,?,?,?,?,?,?,?,?,?)",
+                    r
+                )
+
+            total += len(rows)
+            print(f"  {table}: {len(rows)} строк")
+
+        dst.commit()
+        print(f"✓ Всего импортировано строк: {total}")
+
+    finally:
+        src.close()
+        dst.close()
+
+    print("=== ГОТОВО ===")
+
+
+if __name__ == "__main__":
+    import_flow()
+
+
+# END FILE CONTENTS
+
+
+# File: admin_delete_rows.py
+
+from __future__ import annotations
+
+import sqlite3
+import tkinter as tk
+from tkinter import ttk, messagebox, simpledialog
+from pathlib import Path
+
+import sys
+
+if getattr(sys, "frozen", False):
+    BASE_DIR = Path(sys.executable).resolve().parent
+else:
+    BASE_DIR = Path(__file__).resolve().parent.parent
+# -----------------------------
+# НАСТРОЙКИ
+# -----------------------------
+PASSWORD = "EfanovM"
+
+
+DB_PATH = BASE_DIR / "data/02_app_db/ballast_app.db"
+
+# -----------------------------
+# ЗАГРУЗКА ДАННЫХ
+# -----------------------------
+def load_rows():
+    conn = sqlite3.connect(DB_PATH)
+    cur = conn.cursor()
+    rows = cur.execute("""
+        SELECT
+            id,
+            process_type,
+            start_operation,
+            stop_operation,
+            volume_m3,
+            notes
+        FROM work_sessions
+        ORDER BY start_operation
+    """).fetchall()
+    conn.close()
+    return rows
+
+
+def delete_row(row_id: int):
+    conn = sqlite3.connect(DB_PATH)
+    cur = conn.cursor()
+    cur.execute("DELETE FROM work_sessions WHERE id = ?", (row_id,))
+    conn.commit()
+    conn.close()
+
+# -----------------------------
+# GUI
+# -----------------------------
+def run_gui():
+    # ---- пароль ----
+    pwd = simpledialog.askstring(
+        "Режим администратора",
+        "Введите пароль администратора:",
+        show="*"
+    )
+
+    if pwd is None:
+        return  # пользователь нажал "Отмена"
+
+    if pwd != PASSWORD:
+        messagebox.showerror("Доступ запрещён", "Неверный пароль администратора")
+        return
+
+    # ---- окно ----
+    root = tk.Tk()
+    root.title("Администратор — удаление записей")
+    root.geometry("950x520")
+
+    cols = ("id", "process", "start", "stop", "volume", "notes")
+    tree = ttk.Treeview(root, columns=cols, show="headings")
+
+    tree.heading("id", text="ID")
+    tree.heading("process", text="Режим")
+    tree.heading("start", text="Начало")
+    tree.heading("stop", text="Окончание")
+    tree.heading("volume", text="Балласт (м³)")
+    tree.heading("notes", text="Примечания")
+
+    tree.column("id", width=60, anchor="center")
+    tree.column("process", width=140)
+    tree.column("start", width=150)
+    tree.column("stop", width=150)
+    tree.column("volume", width=100, anchor="center")
+    tree.column("notes", width=350)
+
+    tree.pack(fill="both", expand=True, padx=10, pady=10)
+
+    # ---- загрузка ----
+    def refresh():
+        tree.delete(*tree.get_children())
+        for r in load_rows():
+            tree.insert("", "end", values=r)
+
+    refresh()
+
+    # ---- удаление ----
+    def delete_selected():
+        sel = tree.selection()
+        if not sel:
+            messagebox.showwarning("Нет выбора", "Выберите строку для удаления")
+            return
+
+        values = tree.item(sel[0], "values")
+        row_id = values[0]
+
+        confirm = messagebox.askyesno(
+            "Подтверждение удаления",
+            "Вы уверены, что хотите удалить выбранную запись?\n\n"
+            "Операция необратима."
+        )
+
+        if not confirm:
+            return  # откат
+
+        delete_row(row_id)
+        refresh()
+        messagebox.showinfo("Готово", "Запись успешно удалена")
+
+    ttk.Button(
+        root,
+        text="❌ Удалить выбранную запись",
+        command=delete_selected
+    ).pack(pady=10)
+
+    root.mainloop()
+
+# -----------------------------
+if __name__ == "__main__":
+    run_gui()
+
+
+# END FILE CONTENTS
+
+
+# File: parse_flow_d.py
+
+from pathlib import Path
+import sqlite3
+from datetime import datetime
+
+
+import sys
+
+if getattr(sys, "frozen", False):
+    BASE_DIR = Path(sys.executable).resolve().parent
+else:
+    BASE_DIR = Path(__file__).resolve().parent.parent
+
+ALARM_DB = BASE_DIR / "data/03_raw_dumps/database/ALARM/ALARM_64.db"
+FLOW_DB  = BASE_DIR / "data/02_app_db/flow.db"
+
+
+# -------------------------------------------------
+# Проверки
+# -------------------------------------------------
+
+def ensure_dbs():
+    if not ALARM_DB.exists():
+        raise RuntimeError(f"❌ ALARM DB не найдена: {ALARM_DB}")
+    if not FLOW_DB.exists():
+        raise RuntimeError(f"❌ flow.db не найдена: {FLOW_DB}")
+
+    print("✓ БД найдены")
+    print(f"  ALARM: {ALARM_DB}")
+    print(f"  FLOW : {FLOW_DB}")
+
+
+# -------------------------------------------------
+# ALARM 59 → пары времени (ЭТАЛОН)
+# -------------------------------------------------
+
+def load_alarm59_pairs():
+    conn = sqlite3.connect(ALARM_DB)
+    cur = conn.cursor()
+
+    rows = cur.execute("""
+        SELECT
+            substr(time, 1, 16)       AS time_min,
+            substr(ResumeTime, 1, 16) AS resume_min
+        FROM EventTable
+        WHERE id = 59
+        ORDER BY time
+    """).fetchall()
+
+    conn.close()
+    return rows
+
+
+# -------------------------------------------------
+# Время
+# -------------------------------------------------
+
+def _parse_min(s: str) -> datetime:
+    return datetime.strptime(s, "%Y-%m-%d %H:%M")
+
+
+def _fmt_min(d: datetime) -> str:
+    return d.strftime("%Y-%m-%d %H:%M")
+
+
+# -------------------------------------------------
+# ФИЛЬТР: ищем volume (ТОЧНО КАК В ЭТАЛОНЕ)
+# -------------------------------------------------
+
+def find_volume_between_minutes(flow_cur, t_min: str, r_min: str):
+    t0 = _parse_min(t_min)
+    t1 = _parse_min(r_min)
+
+    if t1 < t0:
+        t0, t1 = t1, t0
+
+    row = flow_cur.execute("""
+        SELECT substr(time,1,16), ch2
+        FROM flow
+        WHERE substr(time,1,16) >= ?
+          AND substr(time,1,16) <= ?
+          AND ch2 > 0
+        ORDER BY substr(time,1,16) ASC
+        LIMIT 1
+    """, (_fmt_min(t0), _fmt_min(t1))).fetchone()
+
+    return row  # либо (minute, volume), либо None
+
+
+# -------------------------------------------------
+# MIN / MAX (ch0, ch1, ch7)
+# -------------------------------------------------
+
+def calc_min_max(flow_cur, t_min: str):
+    rows = flow_cur.execute("""
+        SELECT ch0, ch1, ch7
+        FROM flow
+        WHERE substr(time,1,16) <= ?
+        ORDER BY time DESC
+    """, (t_min,)).fetchall()
+
+    def vals(idx):
+        return [r[idx] for r in rows if r[idx] not in (None, 0)]
+
+    return {
+        "ch0_min": min(vals(0)) if vals(0) else None,
+        "ch0_max": max(vals(0)) if vals(0) else None,
+        "ch1_min": min(vals(1)) if vals(1) else None,
+        "ch1_max": max(vals(1)) if vals(1) else None,
+        "ch7_min": min(vals(2)) if vals(2) else None,
+        "ch7_max": max(vals(2)) if vals(2) else None,
+    }
+
+
+# -------------------------------------------------
+# MIDDLE (ch3, ch4, ch5, ch6, ch8)
+# -------------------------------------------------
+
+def calc_middle(flow_cur, t_min: str):
+    row = flow_cur.execute("""
+        SELECT ch3, ch4, ch5, ch6, ch8
+        FROM flow
+        WHERE substr(time,1,16) = ?
+        LIMIT 1
+    """, (t_min,)).fetchone()
+
+    if not row:
+        return dict.fromkeys(["ch3", "ch4", "ch5", "ch6", "ch8"], None)
+
+    return {
+        "ch3": row[0],
+        "ch4": row[1],
+        "ch5": row[2],
+        "ch6": row[3],
+        "ch8": row[4],
+    }
+
+
+# -------------------------------------------------
+# MAIN
+# -------------------------------------------------
+
+def run():
+    print("=== FLOW STATS FROM ALARM 59 (STRICT, FILTERED) ===")
+    ensure_dbs()
+
+    pairs = load_alarm59_pairs()
+
+    flow_conn = sqlite3.connect(FLOW_DB)
+    flow_cur = flow_conn.cursor()
+
+    print(f"\nНайдено записей id=59: {len(pairs)}\n")
+    print("time (min) | resume_time (min) | ch0_min | ch0_max | ch1_min | ch1_max | ch3 | ch4 | ch5 | ch6 | ch7_min | ch7_max | ch8")
+    print("-" * 140)
+
+    count = 0
+
+    try:
+        for time_min, resume_min in pairs:
+            if not time_min or not resume_min:
+                continue
+
+            vol_row = find_volume_between_minutes(flow_cur, time_min, resume_min)
+            if not vol_row:
+                continue   # ❗ КЛЮЧЕВОЙ ФИЛЬТР
+
+            t_effective, volume = vol_row
+
+            mm = calc_min_max(flow_cur, t_effective)
+            mid = calc_middle(flow_cur, t_effective)
+
+            count += 1
+            print(
+                f"{time_min} | {resume_min} | "
+                f"{mm['ch0_min']} | {mm['ch0_max']} | "
+                f"{mm['ch1_min']} | {mm['ch1_max']} | "
+                f"{mid['ch3']} | {mid['ch4']} | {mid['ch5']} | {mid['ch6']} | "
+                f"{mm['ch7_min']} | {mm['ch7_max']} | {mid['ch8']}"
+            )
+
+    finally:
+        flow_conn.close()
+
+    print(f"\n✓ Итоговых операций: {count}")
+    print("=== ГОТОВО ===")
+
+
+if __name__ == "__main__":
+    run()
+
+
+# END FILE CONTENTS
+
+
+# File: main_app.py
+
+import tkinter as tk
+from tkinter import ttk, messagebox
+import subprocess
+import sys
+from pathlib import Path
+import threading
+
+
+if getattr(sys, "frozen", False):
+    BASE_DIR = Path(sys.executable).resolve().parent
+else:
+    BASE_DIR = Path(__file__).resolve().parent.parent
+PYTHON = sys.executable
+
+
+# -----------------------------
+# Утилита запуска модулей
+# -----------------------------
+def run_module(module_name, status_label=None):
+    try:
+        if status_label:
+            status_label.config(text=f"▶ Запуск {module_name} ...")
+            status_label.update_idletasks()
+
+        subprocess.run(
+            [PYTHON, "-m", module_name],
+            check=True
+        )
+        return True
+    except subprocess.CalledProcessError as e:
+        messagebox.showerror(
+            "Ошибка",
+            f"Ошибка при выполнении {module_name}\n\n{e}"
+        )
+        return False
+
+
+# -----------------------------
+# СИНХРОНИЗАЦИЯ
+# -----------------------------
+def sync_action(status_label):
+    def task():
+        steps = [
+            "sobv.import_alarms",
+            "sobv.import_cycle",
+            "sobv.import_flow",
+            "sobv.sync_raw_to_app",
+        ]
+
+        for i, step in enumerate(steps, start=1):
+            status_label.config(
+                text=f"Синхронизация: {i}/{len(steps)} → {step}"
+            )
+            if not run_module(step, status_label):
+                return
+
+        status_label.config(text="✅ Синхронизация выполнена")
+        messagebox.showinfo(
+            "Готово",
+            "Синхронизация выполнена успешно"
+        )
+
+    threading.Thread(target=task, daemon=True).start()
+
+
+# -----------------------------
+# МЕСТОПОЛОЖЕНИЕ
+# -----------------------------
+def location_action():
+    if run_module("sobv.fill_locations"):
+        messagebox.showinfo(
+            "Готово",
+            "Местоположение успешно внесено"
+        )
+
+
+# -----------------------------
+# ИСТОРИЯ ОПЕРАЦИЙ
+# -----------------------------
+def history_action():
+    run_module("sobv.generate_bwts_report")
+
+
+# -----------------------------
+# РЕЖИМ АДМИНИСТРАТОРА
+# -----------------------------
+def admin_action():
+    try:
+        subprocess.run(
+            [PYTHON, "-m", "sobv.admin_tools"],
+            check=True
+        )
+    except subprocess.CalledProcessError as e:
+        messagebox.showerror(
+            "Ошибка",
+            f"Не удалось запустить режим администратора\n\n{e}"
+        )
+
+# -----------------------------
+# РЕЖИМ БАЛЛАСТ РЕПОРТ ИМО
+# -----------------------------
+def gui_ballast_report_action():
+    run_module("sobv.gui_fill_bwts_template")
+
+
+def print_bwts_report():
+    run_module("sobv.print_bwts_report")
+# -----------------------------
+# GUI
+# -----------------------------
+def main():
+    root = tk.Tk()
+    root.title("BWTS Control Panel")
+    root.geometry("520x480")
+    root.resizable(False, False)
+
+    style = ttk.Style()
+    style.theme_use("default")
+
+    frame = ttk.Frame(root, padding=20)
+    frame.pack(expand=True, fill="both")
+
+    ttk.Label(
+        frame,
+        text="BWTS – Панель управления",
+        font=("Segoe UI", 16, "bold")
+    ).pack(pady=10)
+
+    ttk.Label(
+        frame,
+        text="Выберите необходимое действие",
+        font=("Segoe UI", 10)
+    ).pack(pady=5)
+
+    status_label = ttk.Label(frame, text="", foreground="blue")
+    status_label.pack(pady=10)
+
+    ttk.Button(
+        frame,
+        text="🔄 Синхронизация",
+        command=lambda: sync_action(status_label),
+        width=40
+    ).pack(pady=6)
+
+    ttk.Button(
+        frame,
+        text="📍 Местоположение",
+        command=location_action,
+        width=40
+    ).pack(pady=6)
+
+    ttk.Button(
+        frame,
+        text="📊 История балластных операций",
+        command=history_action,
+        width=40
+    ).pack(pady=6)
+
+    ttk.Separator(frame).pack(fill="x", pady=12)
+
+    ttk.Button(
+        frame,
+        text="🔐 Режим администратора",
+        command=admin_action,
+        width=40
+    ).pack(pady=6)
+
+    ttk.Separator(frame).pack(fill="x", pady=12)
+
+    ttk.Button(
+        frame,
+        text="📄 BALLAST REPORT",
+        command=gui_ballast_report_action,
+        width=40
+    ).pack(pady=6)
+
+    ttk.Button(
+        frame,
+        text="🚢 Печать предыдущих BALLAST REPORT",
+        command=print_bwts_report,
+        width=40
+    ).pack(pady=6)
+
+    root.mainloop()
+
+
+if __name__ == "__main__":
+    main()
+
+
+# END FILE CONTENTS
+
+
+# File: calc_cycles.py
+
+from __future__ import annotations
+
+import sqlite3
+from pathlib import Path
+from datetime import datetime
+from typing import List, Dict, Optional
+
+# -------------------------------------------------
+# Путь к БД ALARM
+# -------------------------------------------------
+
+
+import sys
+
+if getattr(sys, "frozen", False):
+    BASE_DIR = Path(sys.executable).resolve().parent
+else:
+    BASE_DIR = Path(__file__).resolve().parent.parent
+ALARM_DB = BASE_DIR / "data" / "03_raw_dumps" / "database" / "ALARM" / "ALARM_64.db"
+
+TABLE_NAME = "EventTable"  # используем EventTable
+
+
+# -------------------------------------------------
+# Константы ID
+# -------------------------------------------------
+
+ID_BALLASTING = 56      # Прием балласта
+ID_DEBALLASTING = 54    # Откачка балласта
+ID_STOP = 59            # Стоп процесса
+
+FAULT_IDS = {
+    7: "Lamp fault#5",
+    8: "Lamp fault#6",
+    27: "Differential pressure switch alarm",
+}
+
+
+# -------------------------------------------------
+# Утилиты
+# -------------------------------------------------
+
+def _dt_min(ts: Optional[str]) -> Optional[datetime]:
+    """Парсинг времени до минут"""
+    if not ts:
+        return None
+    return datetime.strptime(ts[:16], "%Y-%m-%d %H:%M")
+
+
+def _dt_str(dt: datetime) -> str:
+    return dt.strftime("%Y-%m-%d %H:%M")
+
+
+# -------------------------------------------------
+# Проверка БД
+# -------------------------------------------------
+
+def check_alarm_db() -> None:
+    if not ALARM_DB.exists():
+        raise FileNotFoundError(f"ALARM DB не найдена: {ALARM_DB}")
+
+    conn = sqlite3.connect(ALARM_DB)
+    cur = conn.cursor()
+
+    try:
+        cur.execute(f"SELECT 1 FROM {TABLE_NAME} LIMIT 1;")
+    except sqlite3.Error as e:
+        raise RuntimeError(f"Таблица {TABLE_NAME} недоступна: {e}")
+    finally:
+        conn.close()
+
+
+# -------------------------------------------------
+# Поиск операций (общая логика)
+# -------------------------------------------------
+
+def _parse_operation(
+    process_id: int,
+    process_name: str,
+) -> List[Dict]:
+    """
+    Универсальный парсер операций по ALARM
+    """
+
+    conn = sqlite3.connect(ALARM_DB)
+    cur = conn.cursor()
+
+    try:
+        # --- ищем все старты ---
+        starts = cur.execute(f"""
+            SELECT time, ResumeTime
+            FROM {TABLE_NAME}
+            WHERE id = ?
+            ORDER BY time
+        """, (process_id,)).fetchall()
+
+        operations = []
+
+        for time_ts, resume_ts in starts:
+            start_dt = min(
+                filter(None, [_dt_min(time_ts), _dt_min(resume_ts)]),
+                default=None
+            )
+
+            if not start_dt:
+                continue
+
+            # --- ищем ближайший STOP (id=59) ПОСЛЕ старта ---
+            stop_row = cur.execute(f"""
+                SELECT time, ResumeTime
+                FROM {TABLE_NAME}
+                WHERE id = ?
+                  AND datetime(substr(time,1,16)) > datetime(?)
+                ORDER BY time
+                LIMIT 1
+            """, (ID_STOP, _dt_str(start_dt))).fetchone()
+
+            if not stop_row:
+                continue
+
+            stop_dt = max(
+                filter(None, [_dt_min(stop_row[0]), _dt_min(stop_row[1])]),
+                default=None
+            )
+
+            if not stop_dt:
+                continue
+
+            # --- ищем ошибки между стартом и стопом ---
+            faults_rows = cur.execute(f"""
+                SELECT id
+                FROM {TABLE_NAME}
+                WHERE id IN (7,8,27)
+                  AND datetime(substr(time,1,16))
+                      BETWEEN datetime(?) AND datetime(?)
+            """, (_dt_str(start_dt), _dt_str(stop_dt))).fetchall()
+
+            faults = sorted({FAULT_IDS.get(fid) for (fid,) in faults_rows if fid in FAULT_IDS})
+
+            operations.append({
+                "operation": process_name,
+                "start": _dt_str(start_dt),
+                "end": _dt_str(stop_dt),
+                "faults": faults if faults else None,
+            })
+
+        return operations
+
+    finally:
+        conn.close()
+
+
+# -------------------------------------------------
+# Прием балласта
+# -------------------------------------------------
+
+def ballasting() -> List[Dict]:
+    return _parse_operation(
+        process_id=ID_BALLASTING,
+        process_name="Откачка балласта"
+    )
+
+
+# -------------------------------------------------
+# Откачка балласта
+# -------------------------------------------------
+
+def deballasting() -> List[Dict]:
+    return _parse_operation(
+        process_id=ID_DEBALLASTING,
+        process_name="Прием балласта"
+    )
+
+
+# -------------------------------------------------
+# Сбор и сортировка
+# -------------------------------------------------
+
+def collect_operations() -> List[Dict]:
+    ops = ballasting() + deballasting()
+    ops.sort(key=lambda x: x["start"])
+    return ops
+
+
+# -------------------------------------------------
+# Точка входа (проверка)
+# -------------------------------------------------
+
+def main() -> None:
+    check_alarm_db()
+
+    operations = collect_operations()
+
+    print("\n=== ОБНАРУЖЕННЫЕ ОПЕРАЦИИ ===\n")
+
+    for op in operations:
+        print(
+            f"{op['operation']}: "
+            f"{op['start']} -> {op['end']} | "
+            f"Ошибки: {op['faults'] or 'NONE'}"
+        )
+
+
+if __name__ == "__main__":
+    main()
+
+
+# END FILE CONTENTS
+
+
+# File: print_bwts_report.py
+
+from __future__ import annotations
+
+import subprocess
+import sys
+from pathlib import Path
+import tkinter as tk
+from tkinter import filedialog
+# -------------------------------------------------
+# ПУТИ
+# -------------------------------------------------
+
+
+if getattr(sys, "frozen", False):
+    BASE_DIR = Path(sys.executable).resolve().parent
+else:
+    BASE_DIR = Path(__file__).resolve().parent.parent
+
+
+# -------------------------------------------------
+# ПРОВЕРКА
+# -------------------------------------------------
+def ask_report_file() -> Path | None:
+    root = tk.Tk()
+    root.withdraw()  # не показываем главное окно
+
+    file_path = filedialog.askopenfilename(
+        title="Выберите BWTS отчёт",
+        initialdir=BASE_DIR / "data/05_reports",
+        filetypes=[
+            ("HTML reports", "*.html"),
+            ("All files", "*.*"),
+        ],
+    )
+
+    root.destroy()
+
+    if not file_path:
+        return None
+
+    return Path(file_path)
+
+# -------------------------------------------------
+# ОТКРЫТИЕ ДЛЯ ПРЕДПРОСМОТРА
+# -------------------------------------------------
+def open_for_preview(path: Path):
+    print("📄 Открытие отчёта для просмотра:")
+    print(path)
+
+    if sys.platform == "darwin":  # macOS
+        subprocess.run(["open", str(path)], check=False)
+
+    elif sys.platform.startswith("win"):  # Windows
+        subprocess.run(["cmd", "/c", "start", str(path)], check=False)
+
+    else:  # Linux
+        subprocess.run(["xdg-open", str(path)], check=False)
+
+
+# -------------------------------------------------
+# ТОЧКА ВХОДА
+# -------------------------------------------------
+def main():
+    report_path = ask_report_file()
+
+    if not report_path:
+        print("⚠️ Файл не выбран. Выход.")
+        sys.exit(0)
+
+    if not report_path.exists():
+        print("❌ Файл не найден:")
+        print(report_path)
+        sys.exit(1)
+
+    open_for_preview(report_path)
+
+    print()
+    print("ℹ️ Дальше действия выполняет пользователь:")
+    print(" - Ctrl/Cmd + P → Печать")
+    print(" - или «Сохранить в PDF»")
+    print()
+    print("✅ Скрипт завершён")
+
+
+if __name__ == "__main__":
+    main()
+
+
+# END FILE CONTENTS
+
+
+# File: generate_bwts_report.py
+
+from __future__ import annotations
+
+import sqlite3
+import sys
+import os
+import subprocess
+import webbrowser
+from pathlib import Path
+from datetime import datetime
+import tkinter as tk
+from tkinter import ttk, messagebox
+
+# ===== ReportLab =====
+from reportlab.lib.pagesizes import A4, landscape
+from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph
+from reportlab.lib import colors
+from reportlab.lib.styles import getSampleStyleSheet
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
+
+# -------------------------------------------------
+# Пути
+# -------------------------------------------------
+
+
+
+if getattr(sys, "frozen", False):
+    BASE_DIR = Path(sys.executable).resolve().parent
+else:
+    BASE_DIR = Path(__file__).resolve().parent.parent
+DB_PATH = BASE_DIR / "data/02_app_db/ballast_app.db"
+TEMPLATE_PATH = BASE_DIR / "data/04_templates/bwts_operation_log.html"
+
+REPORT_DIR = BASE_DIR / "reports"
+HTML_PATH = REPORT_DIR / "bwts_report.html"
+PDF_PATH = REPORT_DIR / "bwts_report.pdf"
+
+REPORT_DIR.mkdir(parents=True, exist_ok=True)
+
+# -------------------------------------------------
+# БД
+# -------------------------------------------------
+
+def list_available_periods():
+    conn = sqlite3.connect(DB_PATH)
+    cur = conn.cursor()
+    rows = cur.execute("""
+        SELECT DISTINCT substr(start_operation,1,7)
+        FROM work_sessions
+        WHERE start_operation IS NOT NULL
+        ORDER BY 1
+    """).fetchall()
+    conn.close()
+    return [r[0] for r in rows if r and r[0]]
+
+
+def load_sessions_range(start_ym: str, end_ym: str):
+    conn = sqlite3.connect(DB_PATH)
+    cur = conn.cursor()
+    rows = cur.execute("""
+        SELECT
+            start_operation,
+            stop_operation,
+            process_type,
+            volume_m3,
+            ch7_min,
+            ch7_max,
+            ch0_min,
+            ch0_max,
+            location,
+            notes
+        FROM work_sessions
+        WHERE substr(start_operation,1,7) BETWEEN ? AND ?
+        ORDER BY start_operation
+    """, (start_ym, end_ym)).fetchall()
+    conn.close()
+    return rows
+
+# -------------------------------------------------
+# Утилиты
+# -------------------------------------------------
+
+def duration_hhmm(start: str, stop: str) -> str:
+    fmt = "%Y-%m-%d %H:%M"
+    d = datetime.strptime(stop, fmt) - datetime.strptime(start, fmt)
+    m = int(d.total_seconds() // 60)
+    return f"{m//60:02d}:{m%60:02d}"
+
+
+def fmt_range(a, b):
+    if a is None or b is None:
+        return "—"
+    return f"{a} – {b}"
+
+# -------------------------------------------------
+# HTML
+# -------------------------------------------------
+
+def generate_html(rows):
+    template = TEMPLATE_PATH.read_text(encoding="utf-8")
+    out = []
+
+    for r in rows:
+        start, stop, proc, vol, ch7min, ch7max, ch0min, ch0max, loc, notes = r
+        out.append(f"""
+        <tr>
+            <td>{start[:10]}</td>
+            <td>{loc or "—"}</td>
+            <td>{proc}</td>
+            <td>{start} – {stop}</td>
+            <td>{duration_hhmm(start, stop)}</td>
+            <td>{vol or "—"}</td>
+            <td>{fmt_range(ch7min, ch7max)}</td>
+            <td>{fmt_range(ch0min, ch0max)}</td>
+            <td>{notes or ""}</td>
+        </tr>
+        """)
+
+    html = template.replace(
+        "<!-- ОДНА СТРОКА = ОДНА ОПЕРАЦИЯ -->",
+        "\n".join(out)
+    )
+
+    HTML_PATH.write_text(html, encoding="utf-8")
+
+# -------------------------------------------------
+# PDF
+# -------------------------------------------------
+
+def generate_pdf(rows, title: str):
+    # --- Шрифт с кириллицей ---
+    font_path = (
+        BASE_DIR / "data/04_templates/fonts/DejaVuSans.ttf"
+    )
+
+    if not font_path.exists():
+        messagebox.showerror(
+            "Ошибка",
+            "Не найден шрифт DejaVuSans.ttf\n"
+            "Положи файл в data/04_templates/fonts/"
+        )
+        return
+
+    pdfmetrics.registerFont(TTFont("DejaVu", str(font_path)))
+
+    styles = getSampleStyleSheet()
+    for k in styles.byName:
+        styles[k].fontName = "DejaVu"
+
+    styles["Normal"].fontSize = 7
+    styles["Normal"].leading = 9
+    styles["Title"].fontSize = 14
+
+    doc = SimpleDocTemplate(
+        str(PDF_PATH),
+        pagesize=landscape(A4),
+        leftMargin=18,
+        rightMargin=18,
+        topMargin=18,
+        bottomMargin=18,
+    )
+
+    elements = [
+        Paragraph(title, styles["Title"]),
+        Paragraph("<br/>", styles["Normal"]),
+    ]
+
+    header = [
+        "Дата",
+        "Место работы СОБВ",
+        "Режим работы",
+        "Начало – Окончание",
+        "Длит. (ч:м)",
+        "Балласт (м³)",
+        "Доза УФ (mJ/cm²)",
+        "Нагрузка (kW)",
+        "Примечания",
+    ]
+
+    data = [[Paragraph(h, styles["Normal"]) for h in header]]
+
+    for r in rows:
+        start, stop, proc, vol, ch7min, ch7max, ch0min, ch0max, loc, notes = r
+        data.append([
+            start[:10],
+            loc or "—",
+            proc,
+            f"{start} – {stop}",
+            duration_hhmm(start, stop),
+            str(vol) if vol else "—",
+            fmt_range(ch7min, ch7max),
+            fmt_range(ch0min, ch0max),
+            notes or "",
+        ])
+
+    col_widths = [55, 95, 85, 150, 45, 55, 85, 75, 240]
+
+    table = Table(data, colWidths=col_widths, repeatRows=1)
+    table.setStyle(TableStyle([
+        ("GRID", (0,0), (-1,-1), 0.5, colors.black),
+        ("BACKGROUND", (0,0), (-1,0), colors.lightgrey),
+        ("ALIGN", (0,0), (-1,0), "CENTER"),
+        ("VALIGN", (0,0), (-1,-1), "MIDDLE"),
+        ("FONTSIZE", (0,0), (-1,-1), 7),
+        ("LEFTPADDING", (0,0), (-1,-1), 4),
+        ("RIGHTPADDING", (0,0), (-1,-1), 4),
+    ]))
+
+    elements.append(table)
+    doc.build(elements)
+
+# -------------------------------------------------
+# Печать
+# -------------------------------------------------
+
+def print_pdf():
+    if not PDF_PATH.exists():
+        messagebox.showwarning("Ошибка", "Сначала сформируй PDF")
+        return
+
+    if sys.platform == "darwin":
+        subprocess.run(["open", str(PDF_PATH)])
+    elif sys.platform.startswith("win"):
+        os.startfile(str(PDF_PATH), "print")
+    else:
+        messagebox.showwarning("Печать", "Печать не поддерживается")
+
+# -------------------------------------------------
+# GUI
+# -------------------------------------------------
+
+def run_gui():
+    periods = list_available_periods()
+    if not periods:
+        messagebox.showerror("Ошибка", "В БД нет данных")
+        return
+
+    root = tk.Tk()
+    root.title("BWTS Report")
+    root.geometry("520x360")
+    root.resizable(False, False)
+
+    ttk.Label(root, text="Начало периода (YYYY-MM)").pack(pady=(15,5))
+    start_var = tk.StringVar(value=periods[0])
+    ttk.Combobox(root, values=periods, textvariable=start_var, state="readonly").pack()
+
+    ttk.Label(root, text="Конец периода (YYYY-MM)").pack(pady=(10,5))
+    end_var = tk.StringVar(value=periods[-1])
+    ttk.Combobox(root, values=periods, textvariable=end_var, state="readonly").pack()
+
+    def get_rows():
+        s, e = start_var.get(), end_var.get()
+        if s > e:
+            messagebox.showwarning("Ошибка", "Начало позже конца")
+            return None
+        rows = load_sessions_range(s, e)
+        if not rows:
+            messagebox.showwarning("Нет данных", "Нет данных за период")
+            return None
+        return rows, s, e
+
+    ttk.Button(
+        root, text="Сформировать HTML",
+        command=lambda: (
+            generate_html(get_rows()[0]),
+            webbrowser.open(HTML_PATH.as_uri())
+        ) if get_rows() else None,
+        width=30
+    ).pack(pady=10)
+
+
+
+    root.mainloop()
+
+# -------------------------------------------------
+
+if __name__ == "__main__":
+    run_gui()
+
+
+# END FILE CONTENTS
+
+
+# File: fill_bwts_ballast_intake.py
+
+from __future__ import annotations
+
+import sqlite3
+from pathlib import Path
+import tkinter as tk
+from tkinter import ttk
+import sys
+
+# -------------------------------------------------
+# НАСТРОЙКИ
+# -------------------------------------------------
+
+
+if getattr(sys, "frozen", False):
+    BASE_DIR = Path(sys.executable).resolve().parent
+else:
+    BASE_DIR = Path(__file__).resolve().parent.parent
+DB_PATH = BASE_DIR / "data/02_app_db/ballast_app.db"
+
+TEMPLATE_PATH = BASE_DIR / "data/04_templates/bwts_operation_report.html"
+OUTPUT_PATH = BASE_DIR / "reports/bwts_operation_report_filled.html"
+
+OUTPUT_PATH.parent.mkdir(parents=True, exist_ok=True)
+
+TOTAL_TANKS = 6  # фиксировано на данном этапе
+
+
+# -------------------------------------------------
+# ЗАГРУЗКА ОПЕРАЦИИ ИЗ БД
+# -------------------------------------------------
+
+def load_ballast_operation(date: str, operation_type: str) -> dict:
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    cur = conn.cursor()
+
+    row = cur.execute("""
+        SELECT
+            location,
+            process_type,
+            start_operation,
+            stop_operation,
+            volume_m3,
+            notes
+        FROM work_sessions
+        WHERE trim(process_type) LIKE ?
+          AND (
+                substr(start_operation, 1, 10) = ?
+             OR substr(stop_operation, 1, 10) = ?
+          )
+        ORDER BY start_operation
+        LIMIT 1
+    """, (f"%{operation_type}%", date, date)).fetchone()
+
+    conn.close()
+
+    if not row:
+        raise RuntimeError(
+            f"Не найдена операция '{operation_type}' за дату {date}"
+        )
+
+    return dict(row)
+
+
+# -------------------------------------------------
+# РУЧНОЙ ВВОД ОБЪЁМОВ ПО ТАНКАМ
+# -------------------------------------------------
+
+def tank_volume_dialog(total_volume: float) -> dict:
+    """
+    Окно ручного ввода объёмов по танкам.
+    Сумма должна быть РОВНО total_volume.
+    Возвращает dict: {tank_name: volume}
+    """
+
+    tanks = [
+        "FP",
+        "WB1P", "WB1S",
+        "WB2P", "WB2S",
+        "WB3P", "WB3S",
+        "WB4P", "WB4S",
+        "WB5P", "WB5S",
+        "WB6P", "WB6S",
+        "WB7P", "WB7S",
+    ]
+
+    result: dict[str, float] = {}
+    finished = {"ok": False}
+
+    root = tk.Tk()
+    root.title("BALLAST WATER SOURCE")
+    root.geometry("460x620")
+    root.resizable(False, False)
+
+    ttk.Label(
+        root,
+        text=f"Введите объёмы по танкам (ровно {total_volume} m³)",
+        font=("Segoe UI", 11, "bold")
+    ).pack(pady=10)
+
+    canvas = tk.Canvas(root, borderwidth=0, height=440)
+    frame = ttk.Frame(canvas)
+    scrollbar = ttk.Scrollbar(root, orient="vertical", command=canvas.yview)
+
+    canvas.configure(yscrollcommand=scrollbar.set)
+    scrollbar.pack(side="right", fill="y")
+    canvas.pack(side="left", fill="both", expand=True)
+    canvas.create_window((0, 0), window=frame, anchor="nw")
+
+    def on_frame_configure(event):
+        canvas.configure(scrollregion=canvas.bbox("all"))
+
+    frame.bind("<Configure>", on_frame_configure)
+
+    entries: dict[str, tk.StringVar] = {}
+
+    for tank in tanks:
+        row = ttk.Frame(frame)
+        row.pack(fill="x", pady=3, padx=12)
+
+        ttk.Label(row, text=tank, width=8).pack(side="left")
+
+        var = tk.StringVar()
+        ttk.Entry(row, textvariable=var, width=14).pack(side="right")
+
+        entries[tank] = var
+
+    status = ttk.Label(root, text="", foreground="red")
+    status.pack(pady=6)
+
+    finish = ttk.Label(root, text="", foreground="green", font=("Segoe UI", 10, "bold"))
+    finish.pack(pady=4)
+
+    def on_save():
+        total = 0.0
+        temp = {}
+
+        for tank, var in entries.items():
+            val = var.get().strip()
+            if not val:
+                continue
+            try:
+                v = float(val)
+                if v < 0:
+                    raise ValueError
+            except ValueError:
+                status.config(text=f"Ошибка ввода в танке {tank}")
+                finish.config(text="")
+                return
+
+            temp[tank] = v
+            total += v
+
+        if total > total_volume:
+            status.config(text=f"❌ Превышение: {total} > {total_volume} m³")
+            finish.config(text="")
+            return
+
+        if total < total_volume:
+            status.config(text=f"❌ Недобор: {total} < {total_volume} m³")
+            finish.config(text="")
+            return
+
+        # ✅ ФИНИШ
+        status.config(text="")
+        finish.config(text="✔ ФИНИШ: объём распределён корректно")
+
+        result.clear()
+        result.update(temp)
+
+        finished["ok"] = True
+        ok_button.config(state="normal")
+
+    btn_frame = ttk.Frame(root)
+    btn_frame.pack(pady=14)
+
+    ttk.Button(
+        btn_frame,
+        text="Проверить / Сохранить",
+        command=on_save,
+        width=26
+    ).pack(side="left", padx=6)
+
+    def on_ok():
+        if finished["ok"]:
+            root.destroy()
+
+    ok_button = ttk.Button(
+        btn_frame,
+        text="OK / Далее",
+        command=on_ok,
+        width=18,
+        state="disabled"
+    )
+    ok_button.pack(side="left", padx=6)
+
+    root.mainloop()
+
+    return result
+
+# -------------------------------------------------
+# ЗАПОЛНЕНИЕ HTML-ШАБЛОНА
+# -------------------------------------------------
+
+def fill_template(operation_row: dict, tanks: dict):
+    html = TEMPLATE_PATH.read_text(encoding="utf-8")
+
+    # TOTAL BALLAST
+    html = html.replace(
+        "{{TOTAL_BW_ON_BOARD}}",
+        str(operation_row["volume_m3"])
+    )
+
+    # ТАНКИ
+    for tank, volume in tanks.items():
+        key = tank.replace("/", "_").replace(" ", "_")
+
+        html = html.replace(
+            f"{{{{{key}_SRC_VOL}}}}", str(volume)
+        )
+        html = html.replace(
+            f"{{{{{key}_SRC_DATE}}}}", operation_row["stop_operation"][:10]
+        )
+        html = html.replace(
+            f"{{{{{key}_SRC_PORT}}}}", operation_row["location"]
+        )
+
+    # КОЛИЧЕСТВО ТАНКОВ
+    no_tanks_in_ballast = len(tanks)
+    no_tanks_not_exchanged = TOTAL_TANKS - no_tanks_in_ballast
+
+    html = html.replace(
+        "{{NO_TANKS_IN_BALLAST}}",
+        str(no_tanks_in_ballast)
+    )
+    html = html.replace(
+        "{{NO_TANKS_NOT_EXCHANGED}}",
+        str(no_tanks_not_exchanged)
+    )
+
+    OUTPUT_PATH.write_text(html, encoding="utf-8")
+
+
+# -------------------------------------------------
+# ТОЧКА ВХОДА
+# -------------------------------------------------
+
+def main():
+    if len(sys.argv) != 3:
+        raise RuntimeError(
+            "Ожидаются аргументы: <operation_type> <YYYY-MM-DD>"
+        )
+
+    operation_type = sys.argv[1]
+    date = sys.argv[2]
+
+    operation_row = load_ballast_operation(date, operation_type)
+
+    tanks = tank_volume_dialog(operation_row["volume_m3"])
+
+    fill_template(operation_row, tanks)
+
+    print(f"✅ HTML сформирован: {OUTPUT_PATH}")
+
+
+if __name__ == "__main__":
+    main()
+
+
+# END FILE CONTENTS
+
+
+# File: view_ballast_db.py
+
+from __future__ import annotations
+
+import sqlite3
+from pathlib import Path
+import tkinter as tk
+from tkinter import ttk, messagebox
+
+# -------------------------------------------------
+# Пути
+# -------------------------------------------------
+
+import sys
+
+if getattr(sys, "frozen", False):
+    BASE_DIR = Path(sys.executable).resolve().parent
+else:
+    BASE_DIR = Path(__file__).resolve().parent.parent
+DB_PATH = BASE_DIR / "data/02_app_db/ballast_app.db"
+TABLE = "work_sessions"
+
+# Разрешённые для редактирования поля
+EDITABLE_COLUMNS = {"location", "volume_m3", "notes"}
+
+
+# -------------------------------------------------
+# DB helpers
+# -------------------------------------------------
+
+def ensure_db():
+    if not DB_PATH.exists():
+        raise RuntimeError(f"БД не найдена: {DB_PATH}")
+
+
+def load_data():
+    ensure_db()
+    conn = sqlite3.connect(DB_PATH)
+    cur = conn.cursor()
+    try:
+        cur.execute(f"PRAGMA table_info({TABLE});")
+        columns = [c[1] for c in cur.fetchall()]
+
+        cur.execute(f"SELECT * FROM {TABLE} ORDER BY start_operation;")
+        rows = cur.fetchall()
+
+        return columns, rows
+    finally:
+        conn.close()
+
+
+def update_cell(row_id: int, column: str, value: str):
+    ensure_db()
+    conn = sqlite3.connect(DB_PATH)
+    cur = conn.cursor()
+    try:
+        cur.execute(
+            f"UPDATE {TABLE} SET {column} = ? WHERE id = ?",
+            (value, row_id)
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+# -------------------------------------------------
+# GUI
+# -------------------------------------------------
+
+class BallastApp(tk.Tk):
+    def __init__(self):
+        super().__init__()
+
+        self.title("Ballast DB — work_sessions")
+        self.geometry("1600x650")
+
+        self.columns: list[str] = []
+        self.tree: ttk.Treeview | None = None
+
+        self.editor: tk.Entry | None = None
+        self.edit_item = None
+        self.edit_column = None
+
+        self._build_ui()
+        self._load_table()
+
+    def _build_ui(self):
+        label = tk.Label(
+            self,
+            text="Двойной клик по location / volume_m3 / notes для редактирования",
+            font=("Arial", 13, "bold"),
+        )
+        label.pack(pady=6)
+
+        frame = ttk.Frame(self)
+        frame.pack(fill=tk.BOTH, expand=True)
+
+        self.tree = ttk.Treeview(frame, show="headings")
+        self.tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+
+        vsb = ttk.Scrollbar(frame, orient="vertical", command=self.tree.yview)
+        vsb.pack(side=tk.RIGHT, fill=tk.Y)
+        self.tree.configure(yscrollcommand=vsb.set)
+
+        self.tree.bind("<Double-1>", self._start_edit)
+
+    def _load_table(self):
+        columns, rows = load_data()
+        self.columns = columns
+
+        self.tree["columns"] = columns
+
+        for col in columns:
+            self.tree.heading(col, text=col)
+            self.tree.column(col, width=120, anchor=tk.CENTER)
+
+        for row in rows:
+            self.tree.insert("", tk.END, values=row)
+
+    # -------------------------------------------------
+
+    def _start_edit(self, event):
+        if self.editor:
+            return
+
+        region = self.tree.identify("region", event.x, event.y)
+        if region != "cell":
+            return
+
+        row_id = self.tree.identify_row(event.y)
+        col_id = self.tree.identify_column(event.x)
+
+        col_index = int(col_id[1:]) - 1
+        column = self.columns[col_index]
+
+        if column not in EDITABLE_COLUMNS:
+            messagebox.showinfo(
+                "Редактирование запрещено",
+                f"Поле '{column}' нельзя редактировать"
+            )
+            return
+
+        x, y, w, h = self.tree.bbox(row_id, col_id)
+        value = self.tree.item(row_id, "values")[col_index]
+
+        self.edit_item = row_id
+        self.edit_column = column
+
+        self.editor = tk.Entry(self.tree)
+        self.editor.place(x=x, y=y, width=w, height=h)
+        self.editor.insert(0, value if value is not None else "")
+        self.editor.focus()
+
+        self.editor.bind("<Return>", self._save_edit)
+        self.editor.bind("<Escape>", self._cancel_edit)
+
+    def _save_edit(self, event):
+        new_value = self.editor.get()
+
+        values = list(self.tree.item(self.edit_item, "values"))
+        row_pk = int(values[0])  # id — первый столбец
+
+        # Проверка volume
+        if self.edit_column == "volume_m3":
+            try:
+                float(new_value)
+            except ValueError:
+                messagebox.showerror(
+                    "Ошибка",
+                    "volume_m3 должен быть числом"
+                )
+                return
+
+        update_cell(row_pk, self.edit_column, new_value)
+
+        col_index = self.columns.index(self.edit_column)
+        values[col_index] = new_value
+        self.tree.item(self.edit_item, values=values)
+
+        self._end_edit()
+
+    def _cancel_edit(self, event):
+        self._end_edit()
+
+    def _end_edit(self):
+        if self.editor:
+            self.editor.destroy()
+        self.editor = None
+        self.edit_item = None
+        self.edit_column = None
+
+
+# -------------------------------------------------
+# Entry point
+# -------------------------------------------------
+
+if __name__ == "__main__":
+    app = BallastApp()
+    app.mainloop()
+
+
+# END FILE CONTENTS
+
+
+# File: .gitignor
+
+# macOS
+.DS_Store
+
+# Python
+__pycache__/
+*.pyc
+
+# Data / temp
+data/
+2025-*
+
+
+# END FILE CONTENTS
+
+
+# File: deduplicate_work_sessions.py
+
+from __future__ import annotations
+
+import sqlite3
+from pathlib import Path
+import tkinter as tk
+from tkinter import messagebox
+
+
+# -------------------------------------------------
+# Пути
+# -------------------------------------------------
+
+import sys
+if getattr(sys, "frozen", False):
+    BASE_DIR = Path(sys.executable).resolve().parent
+else:
+    BASE_DIR = Path(__file__).resolve().parent.parent
+DB_PATH = BASE_DIR / "data/02_app_db/ballast_app.db"
+
+
+# -------------------------------------------------
+# Поиск дубликатов (общая логика)
+# -------------------------------------------------
+def find_duplicate_ids(conn: sqlite3.Connection) -> list[int]:
+    cur = conn.cursor()
+
+    rows = cur.execute("""
+        SELECT id
+        FROM work_sessions
+        WHERE id NOT IN (
+            SELECT MIN(id)
+            FROM work_sessions
+            GROUP BY
+                process_type,
+                start_operation,
+                stop_operation,
+                notes,
+                volume_m3,
+                ch0_min,
+                ch0_max,
+                ch1_avg,
+                ch3_avg,
+                ch4_avg,
+                ch5_avg,
+                ch6_avg,
+                ch7_min,
+                ch7_max,
+                ch8_avg
+        )
+    """).fetchall()
+
+    return [r[0] for r in rows]
+
+
+# -------------------------------------------------
+# DRY-RUN
+# -------------------------------------------------
+def dry_run() -> int:
+    conn = sqlite3.connect(DB_PATH)
+    try:
+        ids = find_duplicate_ids(conn)
+        return len(ids)
+    finally:
+        conn.close()
+
+
+# -------------------------------------------------
+# Реальное удаление
+# -------------------------------------------------
+def delete_duplicates() -> tuple[int, int]:
+    conn = sqlite3.connect(DB_PATH)
+    cur = conn.cursor()
+
+    try:
+        before = cur.execute(
+            "SELECT COUNT(*) FROM work_sessions"
+        ).fetchone()[0]
+
+        ids = find_duplicate_ids(conn)
+
+        deleted = 0
+        if ids:
+            cur.executemany(
+                "DELETE FROM work_sessions WHERE id = ?",
+                [(i,) for i in ids]
+            )
+            deleted = cur.rowcount
+            conn.commit()
+
+        after = cur.execute(
+            "SELECT COUNT(*) FROM work_sessions"
+        ).fetchone()[0]
+
+        # Контроль
+        if before - after != deleted:
+            raise RuntimeError(
+                "Ошибка контроля: количество удалённых строк не совпадает"
+            )
+
+        return len(ids), deleted
+
+    finally:
+        conn.close()
+
+
+# -------------------------------------------------
+# GUI
+# -------------------------------------------------
+def main():
+    if not DB_PATH.exists():
+        messagebox.showerror(
+            "Ошибка",
+            f"База данных не найдена:\n{DB_PATH}"
+        )
+        return
+
+    root = tk.Tk()
+    root.withdraw()
+
+    try:
+        # ---------- DRY-RUN ----------
+        duplicates_found = dry_run()
+
+        if duplicates_found == 0:
+            messagebox.showinfo(
+                "Проверка (dry-run)",
+                "Дубликаты не найдены.\nБаза данных уже чистая."
+            )
+            return
+
+        proceed = messagebox.askyesno(
+            "Найдены дубликаты (dry-run)",
+            f"Найдено дубликатов: {duplicates_found}\n\n"
+            "Будут удалены ВСЕ лишние строки,\n"
+            "оставив по одной уникальной записи.\n\n"
+            "Продолжить удаление?"
+        )
+
+        if not proceed:
+            messagebox.showinfo(
+                "Отменено",
+                "Удаление дубликатов отменено.\nДанные не изменены."
+            )
+            return
+
+        # ---------- DELETE ----------
+        found, deleted = delete_duplicates()
+
+        messagebox.showinfo(
+            "Успешно",
+            "Операция завершена успешно.\n\n"
+            f"Найдено дубликатов: {found}\n"
+            f"Удалено записей: {deleted}"
+        )
+
+    except Exception as e:
+        messagebox.showerror(
+            "Ошибка",
+            f"Ошибка при удалении дубликатов:\n\n{e}"
+        )
+
+
+if __name__ == "__main__":
+    main()
+
+
+# END FILE CONTENTS
+
+
+# File: import_cycle.py
+
+from pathlib import Path
+import sqlite3
+import csv
+import sys
+
+if getattr(sys, "frozen", False):
+    BASE_DIR = Path(sys.executable).resolve().parent
+else:
+    BASE_DIR = Path(__file__).resolve().parent.parent
+
+RAW_DIR = BASE_DIR / "data" / "03_raw_dumps" / "database" / "Cycle"
+OUT_DB = BASE_DIR / "data" / "02_app_db" / "cycle.db"
+
+
+def recreate_schema(conn: sqlite3.Connection):
+    cur = conn.cursor()
+    cur.executescript("""
+        DROP TABLE IF EXISTS cycle;
+        CREATE TABLE cycle (
+            time TEXT,
+            value REAL
+        );
+    """)
+    conn.commit()
+
+
+def import_from_csv(csv_path: Path, conn: sqlite3.Connection):
+    print(f"Источник: CSV → {csv_path.name}")
+    recreate_schema(conn)
+    cur = conn.cursor()
+
+    with csv_path.open(newline='', encoding="utf-8") as f:
+        reader = csv.reader(f)
+        for row in reader:
+            if not row or not row[0][:4].isdigit():
+                continue
+            cur.execute("INSERT INTO cycle VALUES (?,?)", row[:2])
+
+    conn.commit()
+    print("Импорт из CSV завершён")
+
+
+def import_cycle():
+    print("=== IMPORT CYCLE ===")
+    OUT_DB.parent.mkdir(exist_ok=True)
+    conn = sqlite3.connect(OUT_DB)
+
+    try:
+        csv_files = list(RAW_DIR.glob("*.csv"))
+        if not csv_files:
+            raise FileNotFoundError("CSV для Cycle не найден")
+
+        import_from_csv(csv_files[0], conn)
+
+    finally:
+        conn.close()
+        print("=== ГОТОВО ===")
+
+
+if __name__ == "__main__":
+    import_cycle()
+
+
+# END FILE CONTENTS
+
+
+# File: fill_locations.py
+
+import sqlite3
+from pathlib import Path
+import tkinter as tk
+from tkinter import messagebox
+
+# -------------------------------------------------
+# Пути
+# -------------------------------------------------
+
+
+import sys
+
+if getattr(sys, "frozen", False):
+    BASE_DIR = Path(sys.executable).resolve().parent
+else:
+    BASE_DIR = Path(__file__).resolve().parent.parent
+APP_DB = BASE_DIR / "data" / "02_app_db" / "ballast_app.db"
+
+
+# -------------------------------------------------
+# Работа с БД
+# -------------------------------------------------
+
+def load_sessions_without_location():
+    conn = sqlite3.connect(APP_DB)
+    cur = conn.cursor()
+
+    rows = cur.execute("""
+        SELECT
+            id,
+            process_type,
+            start_operation,
+            stop_operation,
+            volume_m3
+        FROM work_sessions
+        WHERE location IS NULL OR location = ''
+        ORDER BY start_operation
+    """).fetchall()
+
+    conn.close()
+    return rows
+
+
+def update_location(session_id: int, location: str):
+    conn = sqlite3.connect(APP_DB)
+    cur = conn.cursor()
+
+    cur.execute("""
+        UPDATE work_sessions
+        SET location = ?
+        WHERE id = ?
+    """, (location, session_id))
+
+    conn.commit()
+    conn.close()
+
+
+# -------------------------------------------------
+# GUI
+# -------------------------------------------------
+
+class LocationApp:
+    def __init__(self, root):
+        self.root = root
+        self.root.title("Заполнение места операции")
+
+        self.sessions = load_sessions_without_location()
+        self.index = 0
+
+        self.label_info = tk.Label(root, text="", justify="left", font=("Arial", 11))
+        self.label_info.pack(padx=10, pady=10)
+
+        self.entry_location = tk.Entry(root, width=40)
+        self.entry_location.pack(padx=10, pady=5)
+
+        self.btn_save = tk.Button(root, text="Сохранить", command=self.save_location)
+        self.btn_save.pack(pady=10)
+
+        self.load_next()
+
+    def load_next(self):
+        if self.index >= len(self.sessions):
+            messagebox.showinfo("Готово", "Все операции уже имеют место проведения.")
+            self.root.destroy()
+            return
+
+        session = self.sessions[self.index]
+        self.current_id = session[0]
+
+        info_text = (
+            f"Привет!\n\n"
+            f"Введите место проведения операции:\n\n"
+            f"{session[1]} | {session[2]} → {session[3]} | {session[4]} м³"
+        )
+
+        self.label_info.config(text=info_text)
+        self.entry_location.delete(0, tk.END)
+
+    def save_location(self):
+        location = self.entry_location.get().strip()
+
+        if not location:
+            messagebox.showwarning("Ошибка", "Поле 'Место' не может быть пустым.")
+            return
+
+        update_location(self.current_id, location)
+        self.index += 1
+        self.load_next()
+
+
+# -------------------------------------------------
+# Точка входа
+# -------------------------------------------------
+
+def main():
+    if not APP_DB.exists():
+        messagebox.showerror("Ошибка", f"БД не найдена:\n{APP_DB}")
+        return
+
+    root = tk.Tk()
+    app = LocationApp(root)
+    root.mainloop()
+
+
+if __name__ == "__main__":
+    main()
+
+
+# END FILE CONTENTS
+
+
+# File: generate_bwts_operation_report.py
+
+from pathlib import Path
+import webbrowser
+import sys
+
+# -------------------------------------------------
+# Пути
+# -------------------------------------------------
+
+
+if getattr(sys, "frozen", False):
+    BASE_DIR = Path(sys.executable).resolve().parent
+else:
+    BASE_DIR = Path(__file__).resolve().parent.parent
+TEMPLATE_PATH = BASE_DIR /"data"/ "04_templates" / "bwts_operation_report.html"
+
+# -------------------------------------------------
+# Запуск
+# -------------------------------------------------
+
+def main():
+    if not TEMPLATE_PATH.exists():
+        print("❌ Шаблон не найден:")
+        print(TEMPLATE_PATH)
+        sys.exit(1)
+
+    print("✅ Открываю шаблон:")
+    print(TEMPLATE_PATH)
+
+    webbrowser.open(TEMPLATE_PATH.as_uri())
+
+
+if __name__ == "__main__":
+    main()
+
+
+# END FILE CONTENTS
+
+
+# File: import_alarms.py
+
+from pathlib import Path
+import sqlite3
+import csv
+from datetime import datetime
+
+# -------------------------------------------------
+# Пути
+# -------------------------------------------------
+
+import sys
+
+if getattr(sys, "frozen", False):
+    BASE_DIR = Path(sys.executable).resolve().parent
+else:
+    BASE_DIR = Path(__file__).resolve().parent.parent
+RAW_DIR = BASE_DIR / "data" / "03_raw_dumps" / "database" / "ALARM"
+APP_DB = BASE_DIR / "data" / "02_app_db" / "alarms.db"
+
+
+# -------------------------------------------------
+# Инициализация БД
+# -------------------------------------------------
+def init_db(conn: sqlite3.Connection):
+    cur = conn.cursor()
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS alarms (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            time TEXT NOT NULL,
+            groupnum INTEGER,
+            level INTEGER,
+            message TEXT,
+            created_at TEXT NOT NULL
+        );
+    """)
+    cur.execute("CREATE INDEX IF NOT EXISTS idx_alarms_time ON alarms(time);")
+    conn.commit()
+
+
+# -------------------------------------------------
+# Поиск источника
+# -------------------------------------------------
+def find_source():
+    if not RAW_DIR.exists():
+        raise FileNotFoundError(f"Нет папки ALARM: {RAW_DIR}")
+
+    db_files = list(RAW_DIR.glob("*.db"))
+    if db_files:
+        return "db", db_files[0]
+
+    csv_files = list(RAW_DIR.glob("*.csv"))
+    if csv_files:
+        return "csv", csv_files[0]
+
+    raise FileNotFoundError("Нет ни *.db, ни *.csv в папке ALARM")
+
+
+# -------------------------------------------------
+# Последнее время
+# -------------------------------------------------
+def get_last_time(cur):
+    cur.execute("SELECT MAX(time) FROM alarms;")
+    row = cur.fetchone()
+    return row[0] if row and row[0] else None
+
+
+# -------------------------------------------------
+# Импорт из DB
+# -------------------------------------------------
+def import_from_db(src_db: Path, dst_conn: sqlite3.Connection):
+    src = sqlite3.connect(src_db)
+    src_cur = src.cursor()
+    dst_cur = dst_conn.cursor()
+
+    last_time = get_last_time(dst_cur)
+
+    query = """
+        SELECT time, groupnum, level, watch
+        FROM RtmEvtTab
+    """
+    params = ()
+
+    if last_time:
+        query += " WHERE time > ?"
+        params = (last_time,)
+
+    query += " ORDER BY time;"
+
+    rows = src_cur.execute(query, params).fetchall()
+
+    for r in rows:
+        dst_cur.execute("""
+            INSERT INTO alarms (time, groupnum, level, message, created_at)
+            VALUES (?, ?, ?, ?, ?);
+        """, (
+            r[0],
+            r[1],
+            r[2],
+            r[3],
+            datetime.now().isoformat(timespec="seconds")
+        ))
+
+    dst_conn.commit()
+    src.close()
+
+    print(f"Импорт из DB завершён. Добавлено: {len(rows)}")
+
+
+# -------------------------------------------------
+# Импорт из CSV
+# -------------------------------------------------
+def import_from_csv(csv_file: Path, dst_conn: sqlite3.Connection):
+    dst_cur = dst_conn.cursor()
+    last_time = get_last_time(dst_cur)
+    added = 0
+
+    with csv_file.open("r", encoding="utf-8", errors="ignore") as f:
+        reader = csv.reader(f, delimiter=";")
+        for row in reader:
+            if len(row) < 6:
+                continue
+
+            time = row[0].strip()
+            if last_time and time <= last_time:
+                continue
+
+            dst_cur.execute("""
+                INSERT INTO alarms (time, groupnum, level, message, created_at)
+                VALUES (?, ?, ?, ?, ?);
+            """, (
+                time,
+                int(row[2]),
+                int(row[3]),
+                row[5],
+                datetime.now().isoformat(timespec="seconds")
+            ))
+            added += 1
+
+    dst_conn.commit()
+    print(f"Импорт из CSV завершён. Добавлено: {added}")
+
+
+# -------------------------------------------------
+# Основная функция
+# -------------------------------------------------
+def import_alarms():
+    print("=== IMPORT ALARMS ===")
+
+    src_type, src_path = find_source()
+    print(f"Источник: {src_type.upper()} → {src_path.name}")
+
+    APP_DB.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(APP_DB)
+
+    try:
+        init_db(conn)
+
+        if src_type == "db":
+            import_from_db(src_path, conn)
+        else:
+            import_from_csv(src_path, conn)
+
+    finally:
+        conn.close()
+
+    print("=== ГОТОВО ===")
+
+
+# -------------------------------------------------
+if __name__ == "__main__":
+    import_alarms()
+
+
+# END FILE CONTENTS
+
+
+# File: __init__.py
+
+
+
+# END FILE CONTENTS
+
+
+# File: parse_flow_stats.py
+
+# sobv/parse_flow_stats.py
+from __future__ import annotations
+
+from pathlib import Path
+import sqlite3
+from datetime import datetime, timedelta
+from typing import List, Optional, Tuple
+
+
+
+import sys
+
+if getattr(sys, "frozen", False):
+    BASE_DIR = Path(sys.executable).resolve().parent
+else:
+    BASE_DIR = Path(__file__).resolve().parent.parent
+
+ALARM_DB = BASE_DIR / "data" / "03_raw_dumps" / "database" / "ALARM" / "ALARM_64.db"
+FLOW_DB  = BASE_DIR / "data" / "02_app_db" / "flow.db"
+
+SHIFT = timedelta(minutes=5)
+
+
+def ensure_dbs() -> None:
+    if not ALARM_DB.exists():
+        raise RuntimeError(f"❌ ALARM_64.db не найдена: {ALARM_DB}")
+    if not FLOW_DB.exists():
+        raise RuntimeError(
+            f"❌ flow.db не найдена: {FLOW_DB}\n"
+            f"Сначала запусти: python3 -m sobv.import_flow"
+        )
+
+    print("✓ БД найдены")
+    print(f"  ALARM: {ALARM_DB}")
+    print(f"  FLOW : {FLOW_DB}")
+
+
+def load_alarm59_pairs() -> List[Tuple[str, str]]:
+    """
+    Пары для id=59: time(min) и resume_time(min)
+    Обрезаем до минут без округления.
+    """
+    conn = sqlite3.connect(ALARM_DB)
+    cur = conn.cursor()
+    rows = cur.execute("""
+        SELECT
+            substr(time, 1, 16)       AS time_min,
+            substr(ResumeTime, 1, 16) AS resume_min
+        FROM EventTable
+        WHERE id = 59
+        ORDER BY time
+    """).fetchall()
+    conn.close()
+
+    # оставляем только валидные пары
+    out: List[Tuple[str, str]] = []
+    for t, r in rows:
+        if t and r:
+            out.append((t, r))
+    return out
+
+
+def _parse_min(s: str) -> datetime:
+    return datetime.strptime(s, "%Y-%m-%d %H:%M")
+
+
+def _fmt_min(d: datetime) -> str:
+    return d.strftime("%Y-%m-%d %H:%M")
+
+
+def _get_ch2_at_exact_min(flow_cur, t_min: str) -> Optional[float]:
+    """
+    Берём ch2 ровно на минуте t_min (YYYY-MM-DD HH:MM).
+    Возвращаем число если >0, иначе None.
+    """
+    row = flow_cur.execute("""
+        SELECT ch2
+        FROM flow
+        WHERE substr(time,1,16) = ?
+        LIMIT 1
+    """, (t_min,)).fetchone()
+
+    if not row:
+        return None
+
+    v = row[0]
+    try:
+        v = float(v) if v is not None else None
+    except Exception:
+        return None
+
+    if v is None or v <= 0:
+        return None
+
+    return v
+
+
+def _find_max_ch2_in_range(flow_cur, a_min: str, b_min: str) -> Optional[Tuple[str, float]]:
+    """
+    В диапазоне минут [a_min..b_min] ищем строку с МАКСИМАЛЬНЫМ ch2.
+    Возвращаем (minute_str, ch2) или None.
+    """
+    row = flow_cur.execute("""
+        SELECT substr(time,1,16) AS tmin, ch2
+        FROM flow
+        WHERE substr(time,1,16) >= ?
+          AND substr(time,1,16) <= ?
+          AND ch2 IS NOT NULL
+        ORDER BY CAST(ch2 AS REAL) DESC, substr(time,1,16) DESC
+        LIMIT 1
+    """, (a_min, b_min)).fetchone()
+
+    if not row:
+        return None
+
+    tmin, ch2 = row
+    try:
+        ch2f = float(ch2)
+    except Exception:
+        return None
+
+    if ch2f <= 0:
+        return None
+
+    return (tmin, ch2f)
+
+
+from datetime import datetime, timedelta
+
+
+def _to_dt(s: str) -> datetime:
+    return datetime.strptime(s, "%Y-%m-%d %H:%M")
+
+
+def _to_str(d: datetime) -> str:
+    return d.strftime("%Y-%m-%d %H:%M")
+
+
+def find_volume(flow_cur, time_min, resume_min):
+    """
+    ЛОГИКА:
+
+    1. time_min  -> -2 минуты
+    2. resume_min -> +2 минуты
+    3. В этом диапазоне ищем MAX(ch2)
+    4. Если нашли — возвращаем volume и flow_time
+    """
+
+    t_start = _to_dt(time_min) - timedelta(minutes=2)
+    t_end   = _to_dt(resume_min) + timedelta(minutes=2)
+
+    rows = flow_cur.execute("""
+        SELECT substr(time,1,16), ch2
+        FROM flow
+        WHERE substr(time,1,16) >= ?
+          AND substr(time,1,16) <= ?
+          AND ch2 IS NOT NULL
+        ORDER BY CAST(ch2 AS REAL) DESC
+    """, (_to_str(t_start), _to_str(t_end))).fetchall()
+
+    for t, ch2 in rows:
+        try:
+            ch2 = float(ch2)
+        except Exception:
+            continue
+
+        if ch2 > 0:
+            return {
+                "time_min": time_min,
+                "resume_min": resume_min,
+                "volume": ch2,
+                "flow_time": t
+            }
+
+    return None
+
+
+def run() -> None:
+    print("=== FLOW VOLUME BY ALARM 59 (STABLE) ===")
+    ensure_dbs()
+
+    pairs = load_alarm59_pairs()
+
+    print(f"\nНайдено записей id=59: {len(pairs)}")
+    print("time (min)       | resume_time (min) | volume")
+    print("------------------------------------------------")
+
+    flow_conn = sqlite3.connect(FLOW_DB)
+    flow_cur = flow_conn.cursor()
+
+    count = 0
+    try:
+        for time_min, resume_min in pairs:
+            res = find_volume(flow_cur, time_min, resume_min)
+            if not res:
+                continue
+
+            vol = res["volume"]
+            count += 1
+            print(f"{time_min} | {resume_min} | {vol}")
+
+    finally:
+        flow_conn.close()
+
+    print(f"\n✓ Итоговых операций: {count}")
+    print("=== ГОТОВО ===")
+
+
+if __name__ == "__main__":
+    run()
+
+
+# END FILE CONTENTS
+
+
+# File: print_alarm_59.py
+
+from pathlib import Path
+import sqlite3
+
+import sys
+
+if getattr(sys, "frozen", False):
+    BASE_DIR = Path(sys.executable).resolve().parent
+else:
+    BASE_DIR = Path(__file__).resolve().parent.parent
+ALARM_DB = BASE_DIR / "data" / "03_raw_dumps" / "database" / "ALARM" / "ALARM_64.db"
+
+
+def print_alarm_59():
+    if not ALARM_DB.exists():
+        raise RuntimeError(f"БД не найдена: {ALARM_DB}")
+
+    print(f"✓ Используется БД: {ALARM_DB}")
+
+    conn = sqlite3.connect(ALARM_DB)
+    cur = conn.cursor()
+
+    rows = cur.execute("""
+        SELECT
+            substr(time, 1, 16)       AS time_min,
+            substr(ResumeTime, 1, 16) AS resume_min
+        FROM EventTable
+        WHERE id = 59
+        ORDER BY time
+    """).fetchall()
+
+    conn.close()
+
+    print("\nНайдено записей:", len(rows))
+    print("time (min)       | resume_time (min)")
+    print("-------------------------------------")
+
+    for t, r in rows:
+        print(f"{t} | {r if r else 'NONE'}")
+
+
+if __name__ == "__main__":
+    print_alarm_59()
+
+
+# END FILE CONTENTS
+
+
+# File: .gptree_config
+
+# GPTree Local Config
+version: 2
+
+# Whether to use .gitignore
+useGitIgnore: true
+# File types to include (e.g., .py,.js)
+includeFileTypes: *
+# File types to exclude when includeFileTypes is '*'
+excludeFileTypes: 
+# Output file name
+outputFile: gptree_output.txt
+# Whether to output the file locally or relative to the project directory
+outputFileLocally: true
+# Whether to copy the output to the clipboard
+copyToClipboard: false
+# Whether to use safe mode (prevent overly large files from being combined)
+safeMode: true
+# Whether to store the files chosen in the config file (--save, -s)
+storeFilesChosen: true
+# Whether to include line numbers in the output (--line-numbers, -n)
+lineNumbers: false
+# Whether to show ignored files in the directory tree
+showIgnoredInTree: false
+# Whether to show only default ignored files in the directory tree while still respecting gitignore
+showDefaultIgnoredInTree: false
+# Previously selected files (when using the -s or --save flag previously)
+previousFiles: select_bwts_operation.py,.gitignor,__init__.py,admin_delete_rows.py,sync_raw_to_app.py,.gptree_config,main_app.py,parse_flow_stats.py,import_alarms.py,import_flow.py,fill_bwts_ballast_intake.py,admin_tools.py,generate_bwts_report.py,parse_flow_d.py,fill_locations.py,import_cycle.py,deduplicate_work_sessions.py,calc_cycles.py,gui_fill_bwts_template.py,view_ballast_db.py,generate_bwts_operation_report.py,print_bwts_report.py,print_alarm_59.py
+
+
+# END FILE CONTENTS

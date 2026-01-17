@@ -1,0 +1,27 @@
+# GPTree Local Config
+version: 2
+
+# Whether to use .gitignore
+useGitIgnore: true
+# File types to include (e.g., .py,.js)
+includeFileTypes: *
+# File types to exclude when includeFileTypes is '*'
+excludeFileTypes: 
+# Output file name
+outputFile: gptree_output.txt
+# Whether to output the file locally or relative to the project directory
+outputFileLocally: true
+# Whether to copy the output to the clipboard
+copyToClipboard: false
+# Whether to use safe mode (prevent overly large files from being combined)
+safeMode: true
+# Whether to store the files chosen in the config file (--save, -s)
+storeFilesChosen: true
+# Whether to include line numbers in the output (--line-numbers, -n)
+lineNumbers: false
+# Whether to show ignored files in the directory tree
+showIgnoredInTree: false
+# Whether to show only default ignored files in the directory tree while still respecting gitignore
+showDefaultIgnoredInTree: false
+# Previously selected files (when using the -s or --save flag previously)
+previousFiles: admin_tools.py,sync_raw_to_app.py,gui_fill_bwts_template.py,select_bwts_operation.py,import_flow.py,admin_delete_rows.py,parse_flow_d.py,main_app.py,calc_cycles.py,print_bwts_report.py,generate_bwts_report.py,fill_bwts_ballast_intake.py,view_ballast_db.py,.gitignor,deduplicate_work_sessions.py,import_cycle.py,fill_locations.py,generate_bwts_operation_report.py,import_alarms.py,__init__.py,parse_flow_stats.py,print_alarm_59.py,.gptree_config
