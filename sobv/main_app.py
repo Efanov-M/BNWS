@@ -4,7 +4,11 @@ import subprocess
 import sys
 from pathlib import Path
 import threading
+import runpy
 
+if getattr(sys, "frozen", False) and len(sys.argv) >= 3 and sys.argv[1] == "-m":
+    runpy.run_module(sys.argv[2], run_name="__main__")
+    raise SystemExit(0)
 
 if getattr(sys, "frozen", False):
     BASE_DIR = Path(sys.executable).resolve().parent
