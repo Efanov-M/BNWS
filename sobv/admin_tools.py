@@ -3,6 +3,7 @@ from tkinter import ttk, messagebox
 import subprocess
 import sys
 from pathlib import Path
+import os
 
 # -----------------------------
 # Пути и Python
@@ -11,7 +12,7 @@ from pathlib import Path
 
 
 if getattr(sys, "frozen", False):
-    BASE_DIR = Path(sys.executable).resolve().parent
+    BASE_DIR = Path(os.environ["APPDATA"]) / "BWTS"
 else:
     BASE_DIR = Path(__file__).resolve().parent.parent
 PYTHON = sys.executable

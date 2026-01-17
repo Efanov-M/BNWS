@@ -8,9 +8,10 @@ import webbrowser
 from sobv.select_bwts_operation import select_ballast_operation
 from pathlib import Path
 import sys
+import os
 
 if getattr(sys, "frozen", False):
-    BASE_DIR = Path(sys.executable).resolve().parent
+    BASE_DIR = Path(os.environ["APPDATA"]) / "BWTS"
 else:
     BASE_DIR = Path(__file__).resolve().parent.parent
 TEMPLATE_PATH = BASE_DIR / "data/04_templates/bwts_operation_report.html"

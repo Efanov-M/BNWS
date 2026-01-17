@@ -3,8 +3,10 @@ import sqlite3
 
 import sys
 
+import os
+
 if getattr(sys, "frozen", False):
-    BASE_DIR = Path(sys.executable).resolve().parent
+    BASE_DIR = Path(os.environ["APPDATA"]) / "BWTS"
 else:
     BASE_DIR = Path(__file__).resolve().parent.parent
 ALARM_DB = BASE_DIR / "data" / "03_raw_dumps" / "database" / "ALARM" / "ALARM_64.db"

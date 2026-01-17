@@ -11,8 +11,10 @@ from datetime import datetime
 # Пути проекта
 # -------------------------------------------------
 
+import os
+
 if getattr(sys, "frozen", False):
-    BASE_DIR = Path(sys.executable).resolve().parent
+    BASE_DIR = Path(os.environ["APPDATA"]) / "BWTS"
 else:
     BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = BASE_DIR / "data"
@@ -88,7 +90,7 @@ def check_raw_structure() -> None:
             + "\n".join(missing)
         )
 
-    print("✓ Raw-выгрузка найдена и валидна")
+    print(" Raw-выгрузка найдена и валидна")
 
 
 # -------------------------------------------------
@@ -137,7 +139,7 @@ def init_app_db() -> None:
         """)
         conn.commit()
 
-        print(f"✓ БД приложения пересоздана: {APP_DB}")
+        print(f" БД приложения пересоздана: {APP_DB}")
 
     finally:
         conn.close()
@@ -494,7 +496,7 @@ def main() -> None:
 
     # 7) запись в БД
     written = write_work_sessions(final_rows)
-    print(f"\n✓ work_sessions записаны: {written}")
+    print(f"\n work_sessions записаны: {written}")
     print("=== ГОТОВО ===")
 
 

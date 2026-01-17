@@ -9,9 +9,13 @@ from typing import List, Optional, Tuple
 
 
 import sys
+sys.stdout.reconfigure(encoding="utf-8")
+sys.stderr.reconfigure(encoding="utf-8")
+
+import os
 
 if getattr(sys, "frozen", False):
-    BASE_DIR = Path(sys.executable).resolve().parent
+    BASE_DIR = Path(os.environ["APPDATA"]) / "BWTS"
 else:
     BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -23,14 +27,14 @@ SHIFT = timedelta(minutes=5)
 
 def ensure_dbs() -> None:
     if not ALARM_DB.exists():
-        raise RuntimeError(f"❌ ALARM_64.db не найдена: {ALARM_DB}")
+        raise RuntimeError(f"ALARM_64.db не найдена: {ALARM_DB}")
     if not FLOW_DB.exists():
         raise RuntimeError(
-            f"❌ flow.db не найдена: {FLOW_DB}\n"
+            f"flow.db не найдена: {FLOW_DB}\n"
             f"Сначала запусти: python3 -m sobv.import_flow"
         )
 
-    print("✓ БД найдены")
+    print("БД найдены")
     print(f"  ALARM: {ALARM_DB}")
     print(f"  FLOW : {FLOW_DB}")
 
@@ -202,7 +206,7 @@ def run() -> None:
     finally:
         flow_conn.close()
 
-    print(f"\n✓ Итоговых операций: {count}")
+    print(f"\n Итоговых операций: {count}")
     print("=== ГОТОВО ===")
 
 

@@ -5,8 +5,10 @@ from datetime import datetime
 
 import sys
 
+import os
+
 if getattr(sys, "frozen", False):
-    BASE_DIR = Path(sys.executable).resolve().parent
+    BASE_DIR = Path(os.environ["APPDATA"]) / "BWTS"
 else:
     BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -24,7 +26,7 @@ def ensure_dbs():
     if not FLOW_DB.exists():
         raise RuntimeError(f"❌ flow.db не найдена: {FLOW_DB}")
 
-    print("✓ БД найдены")
+    print("БД найдены")
     print(f"  ALARM: {ALARM_DB}")
     print(f"  FLOW : {FLOW_DB}")
 
@@ -180,7 +182,7 @@ def run():
     finally:
         flow_conn.close()
 
-    print(f"\n✓ Итоговых операций: {count}")
+    print(f"\n Итоговых операций: {count}")
     print("=== ГОТОВО ===")
 
 

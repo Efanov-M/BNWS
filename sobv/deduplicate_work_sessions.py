@@ -11,8 +11,9 @@ from tkinter import messagebox
 # -------------------------------------------------
 
 import sys
+import os
 if getattr(sys, "frozen", False):
-    BASE_DIR = Path(sys.executable).resolve().parent
+    BASE_DIR = Path(os.environ["APPDATA"]) / "BWTS"
 else:
     BASE_DIR = Path(__file__).resolve().parent.parent
 DB_PATH = BASE_DIR / "data/02_app_db/ballast_app.db"
